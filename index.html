@@ -4858,8 +4858,8 @@
         const iso = row[1], zh = row[2], en = row[3] || zh, de = row[4] || en, lat = row[5], lon = row[6];
         // Skip if matches an existing curated/default city closely
         const existingMatch = list.find(x =>
-          (Math.abs(x.lat - lat) < 0.18 && Math.abs(x.lon - lon) < 0.18) &&
-          (x.names.zh === zh || x.names.en.toLowerCase() === en.toLowerCase() || (Math.abs(x.lat - lat) < 0.08 && Math.abs(x.lon - lon) < 0.08))
+          ((x.names.zh === zh || (en && x.names.en.toLowerCase() === en.toLowerCase())) && Math.abs(x.lat - lat) < 0.85 && Math.abs(x.lon - lon) < 0.85) ||
+          (Math.abs(x.lat - lat) < 0.09 && Math.abs(x.lon - lon) < 0.09)
         );
         if (existingMatch) continue;
         list.push({
