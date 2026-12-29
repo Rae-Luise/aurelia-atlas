@@ -5052,27 +5052,14 @@
         box.innerHTML = `<p class="text-xs text-center py-4 opacity-60">${t('verifySearching')}</p>`;
         geocodeTimer = setTimeout(async () => {
           try {
-            const langCode = state.lang === 'zh' ? 'zh' : (state.lang === 'de' ? 'de' : 'en');
-            const res = await fetch(`https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(query.trim())}&count=8&language=${langCode}&format=json`);
-            if (!res.ok) throw new Error('geo');
-            const data = await res.json();
-            const hits = (data.results || []).filter(r => findRegionAt(state.activeRealm, r.longitude, r.latitude));
+            const hits = await searchVerifiedCitiesOnline(query.trim(), state.activeRealm);
             if (document.getElementById('batch-search').value.trim().toLowerCase() !== q) return;
             if (hits.length) {
               box.innerHTML = '';
               const row = document.createElement('div');
               row.className = 'flex flex-wrap gap-2';
-              for (const r of hits.slice(0, 8)) {
-                const gid = `geo_${state.activeRealm}_${Math.round(r.latitude * 100)}_${Math.round(r.longitude * 100)}`;
-                const item = {
-                  id: gid, realm: state.activeRealm,
-                  names: { zh: r.name, en: r.name, de: r.name },
-                  country: r.admin1 || r.country || getRealmDisplayName(state.activeRealm),
-                  code: (r.country_code || state.activeRealm).slice(0, 2).toUpperCase(),
-                  lat: r.latitude, lon: r.longitude,
-                  isSmall: (r.population || 0) > 0 && r.population < 120000
-                };
-                geoSearchCatalog.set(gid, item);
+              for (const item of hits.slice(0, 8)) {
+                geoSearchCatalog.set(item.id, item);
                 row.appendChild(createBatchCityChip(item, existingIds));
               }
               box.appendChild(row);
@@ -5082,7 +5069,7 @@
           } catch {
             renderBatchNotFoundBox(box, query.trim());
           }
-        }, 300);
+        }, 280);
         return;
       }
 
@@ -5149,6 +5136,69 @@
       if (lonEl) lonEl.value = '';
     }
 
+    const VALID_NOMINATIM_ADDR = new Set(['city', 'town', 'village', 'municipality', 'county', 'district', 'suburb', 'borough', 'island', 'region', 'state_district', 'hamlet']);
+    async function searchVerifiedCitiesOnline(queryText, realmKey) {
+      const langCode = state.lang === 'zh' ? 'zh' : (state.lang === 'de' ? 'de' : 'en');
+      const results = [];
+      const addUnique = (item) => {
+        if (results.some(x => Math.hypot(x.lat - item.lat, x.lon - item.lon) < 0.16 && x.names.zh === item.names.zh)) return;
+        if (results.some(x => Math.hypot(x.lat - item.lat, x.lon - item.lon) < 0.08)) return;
+        results.push(item);
+      };
+
+      // Engine 1: Open-Meteo Geocoding (fast for major global cities)
+      try {
+        const res = await fetch(`https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(queryText)}&count=10&language=${langCode}&format=json`);
+        if (res.ok) {
+          const data = await res.json();
+          for (const r of (data.results || [])) {
+            if (!findRegionAt(realmKey, r.longitude, r.latitude)) continue;
+            addUnique({
+              id: `geo_${realmKey}_${Math.round(r.latitude * 100)}_${Math.round(r.longitude * 100)}`,
+              realm: realmKey,
+              names: { zh: r.name, en: r.name, de: r.name },
+              country: r.admin1 || r.country || getRealmDisplayName(realmKey),
+              code: (r.country_code || realmKey).slice(0, 2).toUpperCase(),
+              lat: r.latitude,
+              lon: r.longitude,
+              isSmall: (r.population || 0) > 0 && r.population < 120000
+            });
+          }
+        }
+      } catch {}
+
+      // Engine 2: OpenStreetMap Nominatim (complete Chinese prefecture/county cities & worldwide towns)
+      if (!results.length) {
+        const res = await fetch(`https://nominatim.openstreetmap.org/search?q=${encodeURIComponent(queryText)}&format=jsonv2&addressdetails=1&limit=10&accept-language=${langCode}`);
+        if (!res.ok) throw new Error('network');
+        const rows = await res.json();
+        // Prefer place/city over boundary/administrative
+        const filtered = (rows || []).filter(r => {
+          const isPlace = r.category === 'place' || (r.category === 'boundary' && r.type === 'administrative') || VALID_NOMINATIM_ADDR.has(r.addresstype);
+          if (!isPlace) return false;
+          const lat = parseFloat(r.lat), lon = parseFloat(r.lon);
+          return !isNaN(lat) && !isNaN(lon) && !!findRegionAt(realmKey, lon, lat);
+        });
+        filtered.sort((a, b) => (a.category === 'place' ? 0 : 1) - (b.category === 'place' ? 0 : 1));
+        for (const r of filtered) {
+          const lat = parseFloat(r.lat), lon = parseFloat(r.lon);
+          const cleanName = (r.name || queryText).trim();
+          const addr = r.address || {};
+          addUnique({
+            id: `geo_${realmKey}_${Math.round(lat * 100)}_${Math.round(lon * 100)}`,
+            realm: realmKey,
+            names: { zh: cleanName, en: cleanName, de: cleanName },
+            country: addr.state || addr.province || addr.country || getRealmDisplayName(realmKey),
+            code: (addr.country_code || realmKey).slice(0, 2).toUpperCase(),
+            lat,
+            lon,
+            isSmall: ['town', 'village', 'hamlet', 'suburb'].includes(r.addresstype)
+          });
+        }
+      }
+      return results;
+    }
+
     let pinVerifyPending = false;
     async function submitPinDropCity() {
       if (pinVerifyPending) return false;
@@ -5182,33 +5232,19 @@
         matched = exactHits[0];
       }
 
-      // 2) Otherwise strictly verify online via Open-Meteo global city geocoding inside this country
+      // 2) Otherwise strictly verify online via dual-engine geocoding (Open-Meteo + OpenStreetMap Nominatim)
       if (!matched) {
         pinVerifyPending = true;
         const prevBtnText = addBtn ? addBtn.textContent : '';
         if (addBtn) { addBtn.disabled = true; addBtn.textContent = '…'; }
         try {
-          const langCode = state.lang === 'zh' ? 'zh' : (state.lang === 'de' ? 'de' : 'en');
-          const res = await fetch(`https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(name)}&count=10&language=${langCode}&format=json`);
-          if (!res.ok) throw new Error('network');
-          const data = await res.json();
-          const inRealm = (data.results || []).filter(r => findRegionAt(realmKey, r.longitude, r.latitude));
+          const inRealm = await searchVerifiedCitiesOnline(name, realmKey);
           if (!inRealm.length) {
             showAddModalError(t('verifyNotFoundInRealm', { realm: realmLabel, name }), nameInput);
             return false;
           }
-          inRealm.sort((a, b) => Math.hypot(a.latitude - pinLat, a.longitude - pinLon) - Math.hypot(b.latitude - pinLat, b.longitude - pinLon));
-          const best = inRealm[0];
-          matched = {
-            id: `geo_${realmKey}_${Math.round(best.latitude * 100)}_${Math.round(best.longitude * 100)}`,
-            realm: realmKey,
-            names: { zh: best.name, en: best.name, de: best.name },
-            country: best.admin1 || best.country || countryFallback,
-            code: (best.country_code || realmKey).slice(0, 2).toUpperCase(),
-            lat: best.latitude,
-            lon: best.longitude,
-            isSmall: (best.population || 0) > 0 && best.population < 120000
-          };
+          inRealm.sort((a, b) => Math.hypot(a.lat - pinLat, a.lon - pinLon) - Math.hypot(b.lat - pinLat, b.lon - pinLon));
+          matched = inRealm[0];
           geoSearchCatalog.set(matched.id, matched);
         } catch {
           showAddModalError(t('verifyNetworkFail'), nameInput);
