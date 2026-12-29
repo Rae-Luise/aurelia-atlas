@@ -3586,6 +3586,8 @@
     // Multi-touch Pinch-to-Zoom, Mobile Two-Step Selection, Long-Press Link & Double-Tap Zoom
     const activePointers = new Map();
     let lastPinchDist = null;
+    let pinchActive = false;
+    let pinchBlockUntil = 0;
     let touchLanternTimer = null;
     let pendingMobileRegion = null;
     let lastTouchTap = { time: 0, x: 0, y: 0 };
@@ -3642,11 +3644,13 @@
     canvas.addEventListener('pointerdown', (e) => {
       canvas.setPointerCapture(e.pointerId);
       activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
-      if (activePointers.size === 2) {
+      if (activePointers.size >= 2) {
         const pts = [...activePointers.values()];
         lastPinchDist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
-        state.cam.dragging = false;
-        state.globe.dragging = false;
+        pinchActive = true;
+        pinchBlockUntil = performance.now() + 450;
+        state.cam.dragging = false; state.cam.dragMoved = true;
+        state.globe.dragging = false; state.globe.dragMoved = true;
         clearRouteDragTimer();
         state.routeDrag = null;
         return;
@@ -3704,7 +3708,9 @@
       if (activePointers.has(e.pointerId)) activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
 
       // Handle 2-finger mobile Pinch-to-Zoom in BOTH 3D Globe & 2D Realm View!
-      if (activePointers.size === 2) {
+      if (activePointers.size >= 2) {
+        pinchActive = true;
+        pinchBlockUntil = performance.now() + 450;
         const pts = [...activePointers.values()];
         const dist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
         if (state.view === 'globe') {
@@ -3882,6 +3888,18 @@
       if (isTouch) {
         if (touchLanternTimer) clearTimeout(touchLanternTimer);
         touchLanternTimer = setTimeout(() => { state.lantern.targetOpacity = 0; touchLanternTimer = null; }, 2800);
+      }
+
+      // Never trigger country/province/city click while or right after 2-finger pinch-zooming!
+      if (pinchActive || performance.now() < pinchBlockUntil) {
+        state.globe.dragging = false; state.globe.dragMoved = true;
+        state.cam.dragging = false; state.cam.dragMoved = true;
+        clearRouteDragTimer(); state.routeDrag = null;
+        if (activePointers.size === 0) {
+          pinchActive = false;
+          pinchBlockUntil = performance.now() + 260;
+        }
+        return;
       }
 
       const mx = e.clientX, my = e.clientY;
