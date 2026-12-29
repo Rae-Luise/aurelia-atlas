@@ -1682,7 +1682,7 @@
     // =========================================================================
     // 4. STATE, DUAL-MODE PERSISTENCE & ACTIVE PLANET RESOLVER (MY vs FRIEND)
     // =========================================================================
-    const STORAGE_KEY = 'aurelia_social_atlas_v3';
+    const STORAGE_KEY = 'aurelia_social_atlas_v4';
 
     const state = {
       view: 'globe', // 'globe' | 'realm'
@@ -1719,6 +1719,7 @@
         rotLon: 28.0, rotLat: 34.0,
         targetRotLon: null, targetRotLat: null,
         velLon: 0, velLat: 0, scaleBoost: 1.0,
+        userZoom: 1.0, targetUserZoom: 1.0,
         dragging: false, dragMoved: false, lastX: 0, lastY: 0,
         hoveredRealmKey: null, hoveredCountryObj: null, transitioning: false,
       },
@@ -1742,31 +1743,14 @@
 
     function loadSavedState() {
       try {
-        const raw = localStorage.getItem(STORAGE_KEY) || localStorage.getItem('aurelia_world_atlas_v2');
+        const raw = localStorage.getItem(STORAGE_KEY);
         if (raw) {
           const p = JSON.parse(raw);
-          const hasUser = !!p.user;
-          if (hasUser) {
-            state.myRealms = Array.isArray(p.myRealms || p.unlockedRealms) ? (p.myRealms || p.unlockedRealms) : [];
-            state.myCities = Array.isArray(p.myCities || p.cities) ? (p.myCities || p.cities) : [];
-            state.myRoutes = Array.isArray(p.myRoutes || p.routes) ? (p.myRoutes || p.routes) : [];
-            state.friends = Array.isArray(p.friends) ? p.friends : [];
-            state.pendingRequests = Array.isArray(p.pendingRequests) ? p.pendingRequests : [];
-          } else {
-            state.myRealms = Array.isArray(p.myRealms || p.unlockedRealms) && (p.myRealms || p.unlockedRealms).length
-              ? (p.myRealms || p.unlockedRealms) : [...DEFAULT_REALMS];
-            if (!state.myRealms.includes('CN')) state.myRealms.splice(1, 0, 'CN');
-            state.myCities = Array.isArray(p.myCities || p.cities) && (p.myCities || p.cities).length
-              ? (p.myCities || p.cities) : structuredClone(DEFAULT_CITIES);
-            state.myRoutes = Array.isArray(p.myRoutes || p.routes)
-              ? (p.myRoutes || p.routes) : structuredClone(DEFAULT_ROUTES);
-            state.friends = Array.isArray(p.friends) && p.friends.length ? p.friends : structuredClone(DEMO_FRIENDS_INITIAL);
-            state.pendingRequests = Array.isArray(p.pendingRequests) ? p.pendingRequests : structuredClone(DEMO_PENDING_REQUESTS);
-          }
-          for (const c of state.myCities) {
-            if (c.id === 'dusseldorf' && c.names?.zh === '杜塞尔多夫及周边') c.names = { zh: '杜塞尔多夫', en: 'Düsseldorf', de: 'Düsseldorf' };
-            if (c.id === 'potsdam' && c.names?.zh === '波茨坦 (柏林周边)') c.names = { zh: '波茨坦', en: 'Potsdam', de: 'Potsdam' };
-          }
+          state.myRealms = Array.isArray(p.myRealms || p.unlockedRealms) ? (p.myRealms || p.unlockedRealms) : [];
+          state.myCities = Array.isArray(p.myCities || p.cities) ? (p.myCities || p.cities) : [];
+          state.myRoutes = Array.isArray(p.myRoutes || p.routes) ? (p.myRoutes || p.routes) : [];
+          state.friends = Array.isArray(p.friends) ? p.friends : [];
+          state.pendingRequests = Array.isArray(p.pendingRequests) ? p.pendingRequests : [];
           state.user = p.user || null;
           state.onboardingDone = !!p.onboardingDone;
           state.privacy = p.privacy || 'friends';
@@ -1779,11 +1763,12 @@
           return;
         }
       } catch {}
-      state.myRealms = [...DEFAULT_REALMS];
-      state.myCities = structuredClone(DEFAULT_CITIES);
-      state.myRoutes = structuredClone(DEFAULT_ROUTES);
-      state.friends = structuredClone(DEMO_FRIENDS_INITIAL);
-      state.pendingRequests = structuredClone(DEMO_PENDING_REQUESTS);
+      // Fresh blank star globe for every first-time visitor (guests & new users alike)
+      state.myRealms = [];
+      state.myCities = [];
+      state.myRoutes = [];
+      state.friends = [];
+      state.pendingRequests = [];
     }
 
     function saveState() {
@@ -2060,7 +2045,7 @@
     resize();
 
     const DEG2RAD = Math.PI / 180;
-    function getGlobeRadius() { return Math.min(W, H) * (W < 640 ? 0.35 : 0.31) * state.globe.scaleBoost; }
+    function getGlobeRadius() { return Math.min(W, H) * (W < 640 ? 0.35 : 0.31) * state.globe.scaleBoost * (state.globe.userZoom || 1.0); }
     function getGlobeCenter() { return { cx: W / 2, cy: H * (W < 640 ? 0.44 : 0.445) }; }
 
     function project3D(lonDeg, latDeg, R, cx, cy) {
@@ -2330,6 +2315,7 @@
     // =========================================================================
     function drawGlobe(now) {
       const isNight = state.theme === 'night';
+      state.globe.userZoom += ((state.globe.targetUserZoom || 1.0) - state.globe.userZoom) * 0.14;
       const { cx, cy } = getGlobeCenter(); const R = getGlobeRadius();
       const visiting = isVisitingFriend();
 
@@ -3338,6 +3324,16 @@
         btn.onclick = () => enterRealmView(rKey);
         dock.appendChild(btn);
       }
+      if (!isVisitingFriend()) {
+        const addBtn = document.createElement('button');
+        addBtn.id = 'btn-dock-add-realm';
+        addBtn.className = 'rounded-full px-3.5 py-1.5 sm:py-2 text-xs sm:text-sm font-semibold flex items-center gap-1 cursor-pointer shadow-md transition-transform hover:scale-105 active:scale-95';
+        addBtn.style.background = 'var(--accent)';
+        addBtn.style.color = '#16110a';
+        addBtn.textContent = t('addRealmBtn');
+        addBtn.onclick = () => document.getElementById('btn-open-add-realm')?.click();
+        dock.appendChild(addBtn);
+      }
     }
 
     function updateViewChrome() {
@@ -3515,23 +3511,35 @@
     canvas.addEventListener('pointermove', (e) => {
       if (activePointers.has(e.pointerId)) activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
 
-      // Handle 2-finger mobile Pinch-to-Zoom in 2D Realm View!
-      if (activePointers.size === 2 && state.view === 'realm') {
+      // Handle 2-finger mobile Pinch-to-Zoom in BOTH 3D Globe & 2D Realm View!
+      if (activePointers.size === 2) {
         const pts = [...activePointers.values()];
         const dist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
-        const midX = (pts[0].x + pts[1].x) / 2 - W / 2;
-        const midY = (pts[0].y + pts[1].y) / 2 - H / 2;
-        if (lastPinchDist && dist > 10) {
-          const factor = dist / lastPinchDist;
-          const newZoom = Math.max(0.55, Math.min(6.0, state.cam.targetZoom * factor));
-          const ratio = newZoom / state.cam.targetZoom;
-          state.cam.targetX = midX - (midX - state.cam.targetX) * ratio;
-          state.cam.targetY = midY - (midY - state.cam.targetY) * ratio;
-          state.cam.targetZoom = newZoom;
-          state.cam.x = state.cam.targetX; state.cam.y = state.cam.targetY; state.cam.zoom = state.cam.targetZoom;
+        if (state.view === 'globe') {
+          if (lastPinchDist && dist > 10) {
+            const factor = dist / lastPinchDist;
+            const nextZ = Math.max(0.8, Math.min(2.6, (state.globe.targetUserZoom || 1.0) * factor));
+            state.globe.targetUserZoom = nextZ;
+            state.globe.userZoom = nextZ;
+          }
+          lastPinchDist = dist;
+          return;
         }
-        lastPinchDist = dist;
-        return;
+        if (state.view === 'realm') {
+          const midX = (pts[0].x + pts[1].x) / 2 - W / 2;
+          const midY = (pts[0].y + pts[1].y) / 2 - H / 2;
+          if (lastPinchDist && dist > 10) {
+            const factor = dist / lastPinchDist;
+            const newZoom = Math.max(0.55, Math.min(6.0, state.cam.targetZoom * factor));
+            const ratio = newZoom / state.cam.targetZoom;
+            state.cam.targetX = midX - (midX - state.cam.targetX) * ratio;
+            state.cam.targetY = midY - (midY - state.cam.targetY) * ratio;
+            state.cam.targetZoom = newZoom;
+            state.cam.x = state.cam.targetX; state.cam.y = state.cam.targetY; state.cam.zoom = state.cam.targetZoom;
+          }
+          lastPinchDist = dist;
+          return;
+        }
       }
 
       const mx = e.clientX, my = e.clientY;
@@ -3551,9 +3559,10 @@
               setTimeout(() => { hint.style.display = 'none'; }, 520);
             }
           }
-          state.globe.rotLon -= dx * 0.35;
-          state.globe.rotLat = Math.max(-72, Math.min(72, state.globe.rotLat + dy * 0.32));
-          state.globe.velLon = -dx * 0.14; state.globe.velLat = dy * 0.12;
+          const rotScale = 1 / Math.sqrt(Math.max(0.8, state.globe.userZoom || 1.0));
+          state.globe.rotLon -= dx * 0.35 * rotScale;
+          state.globe.rotLat = Math.max(-72, Math.min(72, state.globe.rotLat + dy * 0.32 * rotScale));
+          state.globe.velLon = -dx * 0.14 * rotScale; state.globe.velLat = dy * 0.12 * rotScale;
           state.globe.lastX = mx; state.globe.lastY = my;
           tooltip.classList.add('hidden');
           return;
@@ -3837,8 +3846,13 @@
     canvas.addEventListener('pointercancel', (e) => { activePointers.delete(e.pointerId); clearRouteDragTimer(); state.routeDrag = null; if (activePointers.size < 2) lastPinchDist = null; });
 
     canvas.addEventListener('wheel', (e) => {
-      if (state.view !== 'realm') return;
       e.preventDefault();
+      if (state.view === 'globe') {
+        const factor = e.deltaY < 0 ? 1.12 : 0.89;
+        state.globe.targetUserZoom = Math.max(0.8, Math.min(2.6, (state.globe.targetUserZoom || 1.0) * factor));
+        return;
+      }
+      if (state.view !== 'realm') return;
       const factor = e.deltaY < 0 ? 1.15 : 0.87;
       const newZoom = Math.max(0.55, Math.min(6.0, state.cam.targetZoom * factor));
       const mx = e.clientX - W / 2, my = e.clientY - H / 2;
@@ -5280,13 +5294,6 @@
     document.getElementById('btn-auth-logout').addEventListener('click', () => {
       state.user = null;
       state.visitingFriendId = null;
-      if (!state.myRealms.length && !state.myCities.length) {
-        state.myRealms = [...DEFAULT_REALMS];
-        state.myCities = structuredClone(DEFAULT_CITIES);
-        state.myRoutes = structuredClone(DEFAULT_ROUTES);
-        state.friends = structuredClone(DEMO_FRIENDS_INITIAL);
-        state.pendingRequests = structuredClone(DEMO_PENDING_REQUESTS);
-      }
       saveState(); applyLanguageUI(); updateViewChrome();
       document.getElementById('account-modal').classList.add('hidden');
       playChime('soft'); showToast(t('toastLoggedOut'));
@@ -5346,9 +5353,10 @@
       e.target.value = '';
     });
     document.getElementById('btn-reset-default').addEventListener('click', () => {
-      state.myRealms = [...DEFAULT_REALMS]; state.myCities = structuredClone(DEFAULT_CITIES); state.myRoutes = structuredClone(DEFAULT_ROUTES);
-      state.friends = structuredClone(DEMO_FRIENDS_INITIAL); state.pendingRequests = structuredClone(DEMO_PENDING_REQUESTS);
-      state.visitingFriendId = null; saveState(); closeDrawer(); updateViewChrome();
+      state.myRealms = []; state.myCities = []; state.myRoutes = [];
+      state.friends = []; state.pendingRequests = [];
+      state.visitingFriendId = null; state.view = 'globe'; state.activeRealm = null;
+      saveState(); closeDrawer(); updateViewChrome();
       document.getElementById('account-modal').classList.add('hidden'); playChime('soft');
     });
 
