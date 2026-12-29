@@ -442,17 +442,24 @@
   </aside>
 
   <!-- Account & Login Modal (Passport Sign-Up, Language Pref, Inline Nickname Edit, Privacy) -->
-  <div id="account-modal" class="hidden fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm">
+  <div id="account-modal" class="hidden fixed inset-0 flex items-center justify-center p-4 bg-black/65 backdrop-blur-md" style="z-index: 55;">
     <div class="atlas-glass rounded-3xl w-full max-w-sm overflow-hidden max-h-[88vh] flex flex-col">
-      <div class="p-5 pb-3 border-b flex items-center justify-between shrink-0" style="border-color: var(--panel-border);">
-        <div class="flex items-center gap-2">
+      <div class="p-5 pb-3 border-b flex items-center justify-between gap-2 shrink-0" style="border-color: var(--panel-border);">
+        <div class="flex items-center gap-2 min-w-0">
           <span style="color: var(--accent);">✦</span>
-          <h3 id="account-modal-title" class="font-serif-atlas text-lg font-bold" style="color: var(--text-main);" data-i18n="authTitle">旅人账号登录</h3>
+          <h3 id="account-modal-title" class="font-serif-atlas text-lg font-bold truncate" style="color: var(--text-main);" data-i18n="authTitle">旅人账号登录</h3>
         </div>
-        <button id="btn-close-account" class="atlas-btn w-8 h-8 rounded-full flex items-center justify-center text-sm cursor-pointer">✕</button>
+        <div class="flex items-center gap-1.5 shrink-0">
+          <div class="flex items-center rounded-full p-0.5 border text-[11px]" style="border-color: var(--panel-border); background: var(--input-bg);">
+            <button type="button" data-auth-lang="zh" class="auth-lang-btn px-2 py-0.5 rounded-full cursor-pointer transition-all">中</button>
+            <button type="button" data-auth-lang="en" class="auth-lang-btn px-2 py-0.5 rounded-full cursor-pointer transition-all">EN</button>
+            <button type="button" data-auth-lang="de" class="auth-lang-btn px-2 py-0.5 rounded-full cursor-pointer transition-all">DE</button>
+          </div>
+          <button id="btn-close-account" class="atlas-btn w-8 h-8 rounded-full flex items-center justify-center text-sm cursor-pointer">✕</button>
+        </div>
       </div>
 
-      <!-- Logged-out View: Email Sign-In / Sign-Up with Language Preference & Live Planet Passport -->
+      <!-- Logged-out View: Email Sign-In / Sign-Up with Language Preference, Live Planet Passport & Guest Entry -->
       <div id="auth-logged-out-view" class="p-5 space-y-3 overflow-y-auto atlas-scroll">
         <div class="flex p-1 rounded-full border text-xs font-medium" style="border-color: var(--panel-border); background: var(--input-bg);">
           <button id="tab-auth-login" class="flex-1 py-1.5 rounded-full cursor-pointer transition-all" data-i18n="authTabLogin">登录</button>
@@ -513,8 +520,19 @@
           ✦ 登录并同步我的星球
         </button>
 
-        <button id="btn-auth-demo" class="w-full py-2 rounded-full text-xs border cursor-pointer transition-colors hover:opacity-90" style="border-color: var(--panel-border); color: var(--accent); background: var(--accent-soft);" data-i18n="authQuickDemo">
-          ⚡ 一键以示例旅人身份体验登录态
+        <div class="flex items-center justify-center gap-1.5 text-xs pt-0.5">
+          <span id="auth-switch-hint" style="color: var(--text-sub);">还没有账号？</span>
+          <button type="button" id="btn-auth-switch-mode" class="font-semibold underline underline-offset-4 cursor-pointer hover:opacity-85" style="color: var(--accent);">立即注册 →</button>
+        </div>
+
+        <div class="flex items-center gap-2 pt-0.5">
+          <div class="h-px flex-1" style="background: var(--panel-border);"></div>
+          <span class="text-[11px] opacity-60" style="color: var(--text-sub);" data-i18n="authOrDivider">或</span>
+          <div class="h-px flex-1" style="background: var(--panel-border);"></div>
+        </div>
+
+        <button id="btn-auth-guest" class="w-full py-2 rounded-full text-xs border cursor-pointer transition-colors hover:opacity-90" style="border-color: var(--panel-border); color: var(--text-main); background: var(--input-bg);" data-i18n="authGuestBtn">
+          🌍 以游客身份进入
         </button>
       </div>
 
@@ -945,6 +963,10 @@
         nicknameLabel: '旅人昵称', emailLabel: '电子邮箱', passwordLabel: '密码',
         authSubmitLogin: '✦ 登录并同步我的星球', authSubmitSignup: '✦ 创建我的专属星球',
         authQuickDemo: '⚡ 一键以示例旅人身份体验登录态',
+        authGuestBtn: '🌍 以游客身份进入', authOrDivider: '或',
+        authNoAccount: '还没有账号？', authGoSignup: '立即注册 →',
+        authHasAccount: '已有账号？', authGoLogin: '返回登录',
+        toastGuestMode: '🌍 已以游客身份进入，随时可在右上角登录注册',
         exportBtn: '⤓ 导出存档', importBtn: '⤒ 导入存档', resetDefaultBtn: '重置初始足迹', logoutBtn: '退出登录',
         addRealmTitle: '点亮新国家 · 解锁 2D 疆域',
         addRealmDesc: '欧盟 27 国已整合为一个整体板块；中国含全部 34 个省级行政区；其他独立国家可随时在此一键添加并展开真实地块。',
@@ -1090,6 +1112,10 @@
         nicknameLabel: 'Nickname', emailLabel: 'Email', passwordLabel: 'Password',
         authSubmitLogin: '✦ Sign In & Sync Planet', authSubmitSignup: '✦ Create My Planet',
         authQuickDemo: '⚡ Instant Demo Sign-In',
+        authGuestBtn: '🌍 Continue as Guest', authOrDivider: 'or',
+        authNoAccount: 'New here?', authGoSignup: 'Sign Up →',
+        authHasAccount: 'Already have an account?', authGoLogin: 'Sign In',
+        toastGuestMode: '🌍 Exploring as Guest — sign in or register anytime at top right',
         exportBtn: '⤓ Export', importBtn: '⤒ Import', resetDefaultBtn: 'Reset Footprints', logoutBtn: 'Sign Out',
         addRealmTitle: 'Illuminate a Country · Unlock 2D Map',
         addRealmDesc: 'EU is unified as one realm; China includes all 34 provincial regions; add any standalone country to reveal its real provinces.',
@@ -1235,6 +1261,10 @@
         nicknameLabel: 'Spitzname', emailLabel: 'E-Mail', passwordLabel: 'Passwort',
         authSubmitLogin: '✦ Anmelden & synchronisieren', authSubmitSignup: '✦ Eigenen Planeten erstellen',
         authQuickDemo: '⚡ Schneller Demo-Login',
+        authGuestBtn: '🌍 Als Gast fortfahren', authOrDivider: 'oder',
+        authNoAccount: 'Noch kein Konto?', authGoSignup: 'Jetzt registrieren →',
+        authHasAccount: 'Schon ein Konto?', authGoLogin: 'Anmelden',
+        toastGuestMode: '🌍 Gastmodus aktiv — jederzeit oben rechts anmelden oder registrieren',
         exportBtn: '⤓ Export', importBtn: '⤒ Import', resetDefaultBtn: 'Zurücksetzen', logoutBtn: 'Abmelden',
         addRealmTitle: 'Land erleuchten · 2D-Karte',
         addRealmDesc: 'Die EU ist als Region gebündelt; füge einzelne Länder hinzu, um ihre echten Bundesländer/Provinzen freizuschalten.',
@@ -3690,6 +3720,15 @@
       if (focusEl) focusEl.focus();
       playChime('soft');
     }
+    function syncAuthLangButtons() {
+      document.querySelectorAll('.auth-lang-btn').forEach(b => {
+        const active = b.dataset.authLang === state.lang;
+        b.style.background = active ? 'var(--accent)' : 'transparent';
+        b.style.color = active ? '#16110a' : 'var(--text-sub)';
+        b.style.fontWeight = active ? '700' : '500';
+      });
+    }
+
     function setAuthTab(mode) {
       authTabMode = mode;
       clearAuthError();
@@ -3697,9 +3736,14 @@
       document.getElementById('auth-signup-extras')?.classList.toggle('hidden', !isSignup);
       document.getElementById('auth-login-desc')?.classList.toggle('hidden', isSignup);
       document.getElementById('btn-auth-submit').textContent = isSignup ? t('authSubmitSignup') : t('authSubmitLogin');
+      const swHint = document.getElementById('auth-switch-hint');
+      const swBtn = document.getElementById('btn-auth-switch-mode');
+      if (swHint) swHint.textContent = isSignup ? t('authHasAccount') : t('authNoAccount');
+      if (swBtn) swBtn.textContent = isSignup ? t('authGoLogin') : t('authGoSignup');
       const tL = document.getElementById('tab-auth-login'), tS = document.getElementById('tab-auth-signup');
       tL.style.background = !isSignup ? 'var(--accent)' : 'transparent'; tL.style.color = !isSignup ? '#16110a' : 'var(--text-sub)';
       tS.style.background = isSignup ? 'var(--accent)' : 'transparent'; tS.style.color = isSignup ? '#16110a' : 'var(--text-sub)';
+      syncAuthLangButtons();
       if (isSignup) { renderPrefLangUI(); updatePassportPreview(); }
     }
 
@@ -4870,7 +4914,29 @@
       renderAccountUI(); renderPrivacyUI();
       document.getElementById('account-modal').classList.remove('hidden');
     });
-    document.getElementById('btn-close-account').addEventListener('click', () => document.getElementById('account-modal').classList.add('hidden'));
+    function enterAsGuest(showBanner = true) {
+      try { sessionStorage.setItem('aurelia_guest_entered', '1'); } catch {}
+      document.getElementById('account-modal').classList.add('hidden');
+      playChime('soft');
+      if (showBanner && !state.user) showToast(t('toastGuestMode'));
+    }
+    document.getElementById('btn-close-account').addEventListener('click', () => enterAsGuest(false));
+    document.getElementById('btn-auth-switch-mode').addEventListener('click', () => {
+      playChime('soft');
+      setAuthTab(authTabMode === 'signup' ? 'login' : 'signup');
+    });
+    document.querySelectorAll('.auth-lang-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const nextLang = btn.dataset.authLang;
+        if (!I18N[nextLang]) return;
+        state.lang = nextLang;
+        if (state.user) state.user.preferredLang = nextLang;
+        saveState();
+        applyLanguageUI();
+        setAuthTab(authTabMode);
+        playChime('soft');
+      });
+    });
     document.getElementById('tab-auth-login').addEventListener('click', () => setAuthTab('login'));
     document.getElementById('tab-auth-signup').addEventListener('click', () => setAuthTab('signup'));
     document.getElementById('auth-nickname').addEventListener('input', () => { clearAuthError(); updatePassportPreview(); });
@@ -4965,17 +5031,7 @@
       const isSignup = authTabMode === 'signup';
       completeSignIn(displayName, email, { triggerTour: isSignup, freshAccount: isSignup });
     });
-    document.getElementById('btn-auth-demo').addEventListener('click', () => {
-      const demoName = (document.getElementById('auth-nickname')?.value || '').trim() || (state.lang === 'zh' ? '柏林漫游者' : (state.lang === 'de' ? 'Sternenwanderer' : 'Berlin Wanderer'));
-      if (!state.myRealms.length && !state.myCities.length) {
-        state.myRealms = [...DEFAULT_REALMS];
-        state.myCities = structuredClone(DEFAULT_CITIES);
-        state.myRoutes = structuredClone(DEFAULT_ROUTES);
-        state.friends = structuredClone(DEMO_FRIENDS_INITIAL);
-        state.pendingRequests = structuredClone(DEMO_PENDING_REQUESTS);
-      }
-      completeSignIn(demoName, 'wanderer@aurelia.atlas', { triggerTour: !state.onboardingDone, freshAccount: false });
-    });
+    document.getElementById('btn-auth-guest').addEventListener('click', () => enterAsGuest(true));
     document.getElementById('btn-auth-logout').addEventListener('click', () => {
       state.user = null;
       state.visitingFriendId = null;
@@ -5186,6 +5242,13 @@
       applyLanguageUI();
       updateViewChrome();
       requestAnimationFrame(render);
+      let guestEntered = false;
+      try { guestEntered = sessionStorage.getItem('aurelia_guest_entered') === '1'; } catch {}
+      if (!state.user && !guestEntered) {
+        renderAccountUI();
+        setAuthTab('login');
+        document.getElementById('account-modal').classList.remove('hidden');
+      }
     })();
   </script>
 </body>
