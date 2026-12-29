@@ -2034,6 +2034,26 @@
     function getCityNote(c) { return typeof c.note === 'string' ? c.note : ((c.note && (c.note[state.lang] || c.note.zh || c.note.en)) || ''); }
     function getModeInfo(id) { return TRANSPORT_MODES.find(m => m.id === id) || TRANSPORT_MODES[0]; }
     function getModeLabel(id) { return (I18N[state.lang].modes && I18N[state.lang].modes[id]) || id; }
+    function getRouteModes(route) {
+      if (Array.isArray(route?.modes) && route.modes.length) return route.modes;
+      if (route?.mode) return [route.mode];
+      return ['train'];
+    }
+    function toggleRouteMode(route, modeId) {
+      const cur = [...getRouteModes(route)];
+      const idx = cur.indexOf(modeId);
+      if (idx >= 0) {
+        if (cur.length <= 1) return false;
+        cur.splice(idx, 1);
+      } else {
+        cur.push(modeId);
+      }
+      route.modes = cur;
+      route.mode = cur[0];
+      return true;
+    }
+    function getRouteIconsText(route) { return getRouteModes(route).map(id => getModeInfo(id).icon).join(''); }
+    function getRouteLabelsText(route) { return getRouteModes(route).map(id => getModeLabel(id)).join(' / '); }
 
     let toastTimer = null;
     function showToast(msg) {
@@ -2458,12 +2478,13 @@
       for (const it of order) {
         const curve = getRouteCurve(it.c1, it.c2, it.route.mode, it.archMult);
         const durText = (it.route.duration || '').trim();
-        const info = getModeInfo(it.route.mode);
+        const iconsText = getRouteIconsText(it.route);
+        const modesCount = getRouteModes(it.route).length;
         let hw = 13, hh = 13;
-        if (durText) {
+        if (durText || modesCount > 1) {
           ctx.save();
           ctx.font = '600 10.5px "Inter", "Noto Sans SC", sans-serif';
-          const tw = ctx.measureText(`${info.icon} ${durText}`).width;
+          const tw = ctx.measureText(durText ? `${iconsText} ${durText}` : iconsText).width;
           ctx.restore();
           hw = tw / 2 + 9;
           hh = 12;
@@ -3252,12 +3273,14 @@
 
       if (curve.dist > 34) {
         const durText = (route.duration || '').trim();
+        const iconsText = getRouteIconsText(route);
+        const modesCount = getRouteModes(route).length;
         ctx.save();
         ctx.fillStyle = isNight ? 'rgba(11, 18, 36, 0.92)' : 'rgba(250, 242, 224, 0.95)';
         ctx.strokeStyle = isHover ? col : (isNight ? 'rgba(230, 184, 92, 0.52)' : 'rgba(139, 102, 58, 0.52)');
         ctx.lineWidth = isHover ? 1.8 : 1.1;
-        if (durText) {
-          const label = `${info.icon} ${durText}`;
+        if (durText || modesCount > 1) {
+          const label = durText ? `${iconsText} ${durText}` : iconsText;
           ctx.font = `600 ${isHover ? 11.5 : 10}px "Inter", "Noto Sans SC", sans-serif`;
           const tw = ctx.measureText(label).width;
           const pw = tw + 14;
@@ -3272,7 +3295,7 @@
           const r = isHover ? 13 : 10.5;
           ctx.beginPath(); ctx.arc(badgeX, badgeY, r, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
           ctx.font = `${isHover ? 12 : 10.5}px sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-          ctx.fillText(info.icon, badgeX, badgeY + 0.5);
+          ctx.fillText(iconsText, badgeX, badgeY + 0.5);
         }
         ctx.restore();
       }
@@ -3875,9 +3898,8 @@
         canvas.style.cursor = isVisitingFriend() ? 'default' : 'pointer';
         const ac = getActiveCities();
         const c1 = ac.find(c => c.id === hitRoute.route.from), c2 = ac.find(c => c.id === hitRoute.route.to);
-        const info = getModeInfo(hitRoute.route.mode);
         const rDur = (hitRoute.route.duration || '').trim();
-        tooltip.textContent = `${info.icon} ${getModeLabel(hitRoute.route.mode)}${rDur ? ' ' + rDur : ''} · ${getCityName(c1)} ↔ ${getCityName(c2)}`;
+        tooltip.textContent = `${getRouteIconsText(hitRoute.route)} ${getRouteLabelsText(hitRoute.route)}${rDur ? ' ' + rDur : ''} · ${getCityName(c1)} ↔ ${getCityName(c2)}`;
         tooltip.style.left = mx + 'px'; tooltip.style.top = Math.max(76, my - 24) + 'px';
         tooltip.classList.remove('hidden');
       } else if (hitReg) {
@@ -4680,16 +4702,20 @@
           right.className = 'flex items-center gap-0.5 shrink-0';
           let durEditor = null, durInput = null;
           if (readOnly) {
-            const info = getModeInfo(r.mode);
-            right.innerHTML = `<span class="text-xs px-2 py-0.5 rounded-full" style="background: var(--accent-soft); color: var(--accent);">${info.icon} ${getModeLabel(r.mode)}${rDur ? ' ' + rDur : ''}</span>`;
+            right.innerHTML = `<span class="text-xs px-2 py-0.5 rounded-full" style="background: var(--accent-soft); color: var(--accent);">${getRouteIconsText(r)} ${getRouteLabelsText(r)}${rDur ? ' ' + rDur : ''}</span>`;
           } else {
-            for (const m of TRANSPORT_MODES.slice(0, 4)) {
+            const rModes = getRouteModes(r);
+            for (const m of TRANSPORT_MODES) {
               const mb = document.createElement('button');
               mb.className = 'w-6 h-6 rounded-full text-xs flex items-center justify-center cursor-pointer transition-all';
               mb.title = getModeLabel(m.id); mb.textContent = m.icon;
-              if (r.mode === m.id) { mb.style.background = 'var(--accent)'; mb.style.transform = 'scale(1.08)'; }
+              if (rModes.includes(m.id)) { mb.style.background = 'var(--accent)'; mb.style.transform = 'scale(1.06)'; }
               else mb.style.opacity = '0.45';
-              mb.onclick = () => { r.mode = m.id; saveState(); playChime('soft'); renderCityDrawer(cityId); showToast(t('toastRouteUpdated', { mode: getModeLabel(m.id) })); };
+              mb.onclick = () => {
+                if (!toggleRouteMode(r, m.id)) return;
+                saveState(); playChime('soft'); renderCityDrawer(cityId);
+                showToast(t('toastRouteUpdated', { mode: getRouteLabelsText(r) }));
+              };
               right.appendChild(mb);
             }
             const timeBtn = document.createElement('button');
@@ -4778,15 +4804,17 @@
       const durEl = document.getElementById('route-pop-duration');
       durEl.value = (route.duration || '').trim();
       const modesBox = document.getElementById('route-pop-modes'); modesBox.innerHTML = '';
+      const activeModes = getRouteModes(route);
       for (const m of TRANSPORT_MODES) {
         const b = document.createElement('button');
         b.className = 'flex flex-col items-center justify-center py-1.5 rounded-xl text-xs cursor-pointer transition-all';
         b.innerHTML = `<span class="text-base leading-none">${m.icon}</span><span class="text-[11px] mt-0.5">${getModeLabel(m.id)}</span>`;
-        if (route.mode === m.id) { b.style.background = 'var(--accent)'; b.style.color = '#16110a'; b.style.fontWeight = '700'; }
+        if (activeModes.includes(m.id)) { b.style.background = 'var(--accent)'; b.style.color = '#16110a'; b.style.fontWeight = '700'; }
         else { b.style.background = 'var(--input-bg)'; b.style.color = 'var(--text-main)'; }
         b.onclick = () => {
-          route.mode = m.id; saveState(); spawnMagicBurst(x, y, 16, false); playChime('click');
-          showToast(t('toastRouteUpdated', { mode: getModeLabel(m.id) })); showRoutePopover(route, x, y, false);
+          if (!toggleRouteMode(route, m.id)) return;
+          saveState(); spawnMagicBurst(x, y, 16, false); playChime('click');
+          showToast(t('toastRouteUpdated', { mode: getRouteLabelsText(route) })); showRoutePopover(route, x, y, false);
           if (state.selectedCityId) renderCityDrawer(state.selectedCityId);
         };
         modesBox.appendChild(b);
