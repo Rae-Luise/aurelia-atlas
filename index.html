@@ -247,6 +247,14 @@
     </button>
   </div>
 
+  <!-- Mobile Two-Step Province Selection Bar (prevents accidental modal popups on touch) -->
+  <div id="mobile-region-bar" class="hidden fixed bottom-20 left-1/2 -translate-x-1/2 z-[28] max-w-[calc(100vw-24px)] atlas-glass rounded-full pl-3.5 pr-1.5 py-1.5 flex items-center gap-2.5 shadow-2xl">
+    <span style="color: var(--accent);" class="text-xs shrink-0">📍</span>
+    <span id="mobile-reg-name" class="text-xs font-semibold truncate max-w-[140px]" style="color: var(--text-main);"></span>
+    <button id="btn-mobile-reg-action" class="rounded-full px-3.5 py-1.5 text-xs font-semibold cursor-pointer shrink-0 transition-transform active:scale-95" style="background: var(--accent); color: #16110a;" data-i18n="mobileLightHere">✦ 点亮这里</button>
+    <button id="btn-mobile-reg-close" class="w-6 h-6 rounded-full flex items-center justify-center text-xs opacity-65 hover:opacity-100 cursor-pointer shrink-0" style="color: var(--text-sub);">✕</button>
+  </div>
+
   <!-- 2D Realm Bottom Controls Bar (Responsive Mobile-First) -->
   <div id="realm-hud" class="hidden fixed bottom-3 sm:bottom-4 left-2.5 right-2.5 sm:left-3 sm:right-auto z-20 flex flex-wrap items-center justify-between sm:justify-start gap-1.5 sm:gap-2 pointer-events-none">
     <div class="atlas-glass rounded-full px-3 py-1.5 sm:py-2 flex items-center gap-2 sm:gap-3 text-xs pointer-events-auto">
@@ -925,6 +933,7 @@
         chooseTransport: '选择交通方式', deleteRoute: '删除连线',
         dragConnectHint: '拖拽可连线', dragConnectSnap: '松开连线：{from} ⟶ {to}',
         dragConnectPrompt: '拖向另一座发光城市即可连线…',
+        mobileLightHere: '✦ 点亮这里', mobileHoldToLink: '长按城市点拖动即可连线',
         toastRouteDragCreated: '已连接 {from} ↔ {to}，请选择交通工具与耗时',
         homeBaseBadge: '✦ 大本营', smallTownBadge: '✧ 周边小城',
         visitDateLabel: '打卡月份', customNameLabel: '显示名称', memoryNoteLabel: '旅途手记',
@@ -1074,6 +1083,7 @@
         chooseTransport: 'Select transport', deleteRoute: 'Remove',
         dragConnectHint: 'Drag to connect', dragConnectSnap: 'Release to link: {from} ⟶ {to}',
         dragConnectPrompt: 'Drag toward another lit city…',
+        mobileLightHere: '✦ Illuminate', mobileHoldToLink: 'Hold a city dot, then drag to connect',
         toastRouteDragCreated: 'Linked {from} ↔ {to} — choose transport & duration',
         homeBaseBadge: '✦ Home Base', smallTownBadge: '✧ Nearby Town',
         visitDateLabel: 'Visit Month', customNameLabel: 'Display Name', memoryNoteLabel: 'Travel Notes',
@@ -1223,6 +1233,7 @@
         chooseTransport: 'Verkehrsmittel', deleteRoute: 'Entfernen',
         dragConnectHint: 'Zum Verbinden ziehen', dragConnectSnap: 'Loslassen: {from} ⟶ {to}',
         dragConnectPrompt: 'Zu einer anderen leuchtenden Stadt ziehen…',
+        mobileLightHere: '✦ Erleuchten', mobileHoldToLink: 'Stadt gedrückt halten und ziehen',
         toastRouteDragCreated: 'Verbunden: {from} ↔ {to} — Verkehrsmittel & Dauer wählen',
         homeBaseBadge: '✦ Heimatbasis', smallTownBadge: '✧ Umland',
         visitDateLabel: 'Reisemonat', customNameLabel: 'Anzeigename', memoryNoteLabel: 'Reisenotizen',
@@ -2716,7 +2727,7 @@
       for (const reg of regions) {
         const isVisited = visitedRegMap.has(reg.id);
         let target = 0;
-        if (state.hoveredRegionId === reg.id) target = isVisited ? 1.0 : 0.35;
+        if (state.hoveredRegionId === reg.id || state.touchSelectedRegId === reg.id) target = isVisited ? 1.0 : 0.45;
         else if (selectedRegId === reg.id) target = 0.45;
         const cur = state.regionLifts[reg.id] || 0;
         const next = cur + (target - cur) * 0.14;
@@ -2761,6 +2772,8 @@
         .sort((a, b) => (state.regionLifts[a.id] || 0) - (state.regionLifts[b.id] || 0));
       for (const reg of liftedVisited) drawVisitedRegion(reg, isNight);
 
+      drawProvinceLabels(regions, visitedRegMap, visibleCities, isNight);
+
       const routeLayouts = computeRealmRouteLayouts(realmKey, visibleCities, activeCities);
       for (const layout of routeLayouts) {
         drawRoute(layout, now, isNight);
@@ -2774,6 +2787,106 @@
       if (state.routeDrag && state.routeDrag.active) {
         drawRouteDragPreview(now, isNight);
       }
+    }
+
+    function getRegionLabelAnchor(reg) {
+      if (reg._labelGeo) return reg._labelGeo;
+      // Pick the largest ring's bounding center so islands don't pull the label into the sea
+      let bestFlat = reg.g[0], bestSpan = -1;
+      let bestB = { minLon: 0, maxLon: 0, minLat: 0, maxLat: 0 };
+      for (const flat of reg.g) {
+        let minLon = Infinity, maxLon = -Infinity, minLat = Infinity, maxLat = -Infinity;
+        for (let i = 0; i < flat.length; i += 2) {
+          const lo = flat[i], la = flat[i + 1];
+          if (lo < minLon) minLon = lo; if (lo > maxLon) maxLon = lo;
+          if (la < minLat) minLat = la; if (la > maxLat) maxLat = la;
+        }
+        const span = (maxLon - minLon) * (maxLat - minLat);
+        if (span > bestSpan) { bestSpan = span; bestFlat = flat; bestB = { minLon, maxLon, minLat, maxLat }; }
+      }
+      reg._labelGeo = {
+        lon: (bestB.minLon + bestB.maxLon) / 2,
+        lat: (bestB.minLat + bestB.maxLat) / 2,
+        minLon: bestB.minLon, maxLon: bestB.maxLon,
+        minLat: bestB.minLat, maxLat: bestB.maxLat,
+        area: Math.max(0.01, bestSpan)
+      };
+      return reg._labelGeo;
+    }
+
+    function drawProvinceLabels(regions, visitedRegMap, visibleCities, isNight) {
+      if (!regions || !regions.length) return;
+      const L = state.lantern;
+      const beamPx = W < 640 ? 128 : 142;
+      const isEmptyRealm = visibleCities.length === 0;
+      const isTouchUi = W < 768;
+
+      // Avoid colliding with illuminated city beacons
+      const placed = [];
+      for (const c of visibleCities) {
+        const p = project2D(c.lon, c.lat);
+        placed.push({ x: p.x, y: p.y - getCityElevPx(c), hw: 38, hh: 18 });
+      }
+
+      const candidates = [];
+      for (const reg of regions) {
+        const anc = getRegionLabelAnchor(reg);
+        const p = project2D(anc.lon, anc.lat);
+        if (p.x < -40 || p.x > W + 40 || p.y < 52 || p.y > H - 64) continue;
+        const pMin = project2D(anc.minLon, anc.maxLat);
+        const pMax = project2D(anc.maxLon, anc.minLat);
+        const sw = Math.abs(pMax.x - pMin.x);
+        const sh = Math.abs(pMax.y - pMin.y);
+        const isFocus = reg.id === state.hoveredRegionId || reg.id === state.touchSelectedRegId;
+        const lanternDist = (L.opacity > 0.08 && L.x > -200) ? Math.hypot(p.x - L.x, p.y - L.y) : Infinity;
+        const inLantern = lanternDist < beamPx * 1.12;
+        if (!isFocus && !inLantern && Math.max(sw, sh) < (isTouchUi ? 28 : 34)) continue;
+        const priority = (isFocus ? 1e9 : 0) + (inLantern ? 1e6 - lanternDist : 0) + sw * sh;
+        candidates.push({ reg, p, sw, sh, isFocus, inLantern, lanternDist, priority });
+      }
+      candidates.sort((a, b) => b.priority - a.priority);
+
+      ctx.save();
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      for (const it of candidates) {
+        const label = getRegionDisplayName(it.reg);
+        if (!label) continue;
+        const fontSize = it.isFocus ? 12.5 : (it.inLantern ? 11.5 : (isTouchUi ? 10.5 : 10.5));
+        ctx.font = `${it.isFocus || it.inLantern ? '600' : '500'} ${fontSize}px "PingFang SC", "Noto Sans SC", system-ui, sans-serif`;
+        const tw = ctx.measureText(label).width;
+        const hw = tw / 2 + 6, hh = fontSize * 0.72 + 3;
+        let overlaps = false;
+        if (!it.isFocus) {
+          for (const ob of placed) {
+            if (Math.abs(it.p.x - ob.x) < hw + ob.hw && Math.abs(it.p.y - ob.y) < hh + ob.hh) {
+              overlaps = true; break;
+            }
+          }
+        }
+        if (overlaps) continue;
+        placed.push({ x: it.p.x, y: it.p.y, hw, hh });
+
+        const lift = (state.regionLifts[it.reg.id] || 0) * (visitedRegMap.has(it.reg.id) ? 10 : 5);
+        const ly = it.p.y - lift;
+        const lanternBoost = it.inLantern ? Math.max(0, 1 - it.lanternDist / (beamPx * 1.12)) * L.opacity : 0;
+        const baseAlpha = isEmptyRealm ? (isTouchUi ? 0.62 : 0.48) : (isTouchUi ? 0.44 : 0.30);
+        const alpha = it.isFocus ? 0.98 : Math.min(0.95, baseAlpha + lanternBoost * 0.62);
+
+        ctx.save();
+        ctx.globalAlpha = alpha;
+        ctx.lineWidth = it.isFocus || it.inLantern ? 3.2 : 2.4;
+        ctx.strokeStyle = isNight ? 'rgba(6, 11, 24, 0.85)' : 'rgba(244, 234, 214, 0.88)';
+        ctx.strokeText(label, it.p.x, ly);
+        if (it.isFocus || lanternBoost > 0.35) {
+          ctx.fillStyle = isNight ? '#ffe39a' : '#8a3a18';
+        } else {
+          ctx.fillStyle = isNight ? '#b9cff2' : '#573f24';
+        }
+        ctx.fillText(label, it.p.x, ly);
+        ctx.restore();
+      }
+      ctx.restore();
     }
 
     function drawRouteDragPreview(now, isNight) {
@@ -2882,12 +2995,12 @@
       L.opacity += (L.targetOpacity - L.opacity) * 0.14;
 
       if (L.opacity > 0.01 && L.x > -200 && L.y > -200) {
-        const beamPx = W < 640 ? 82 : 108;
+        const beamPx = W < 640 ? 128 : 142;
         const lr = beamPx * sx, lx = L.x * sx, ly = L.y * sy;
-        const lg = fogCtx.createRadialGradient(lx, ly, lr * 0.12, lx, ly, lr);
-        lg.addColorStop(0, `rgba(0,0,0,${0.98 * L.opacity})`);
-        lg.addColorStop(0.42, `rgba(0,0,0,${0.80 * L.opacity})`);
-        lg.addColorStop(0.75, `rgba(0,0,0,${0.32 * L.opacity})`);
+        const lg = fogCtx.createRadialGradient(lx, ly, lr * 0.16, lx, ly, lr);
+        lg.addColorStop(0, `rgba(0,0,0,${0.995 * L.opacity})`);
+        lg.addColorStop(0.52, `rgba(0,0,0,${0.90 * L.opacity})`);
+        lg.addColorStop(0.82, `rgba(0,0,0,${0.42 * L.opacity})`);
         lg.addColorStop(1, 'rgba(0,0,0,0)');
         fogCtx.fillStyle = lg; fogCtx.beginPath(); fogCtx.arc(lx, ly, lr, 0, Math.PI * 2); fogCtx.fill();
       }
@@ -2896,19 +3009,20 @@
       ctx.drawImage(fogCanvas, 0, 0, W, H);
 
       if (L.opacity > 0.01 && L.x > -200 && L.y > -200) {
-        const beamPx = W < 640 ? 82 : 108;
+        const beamPx = W < 640 ? 128 : 142;
         ctx.save();
-        const halo = ctx.createRadialGradient(L.x, L.y, 2, L.x, L.y, beamPx * 1.05);
+        const halo = ctx.createRadialGradient(L.x, L.y, 4, L.x, L.y, beamPx * 1.12);
         if (isNight) {
-          halo.addColorStop(0, `rgba(255, 226, 152, ${0.14 * L.opacity})`);
-          halo.addColorStop(0.55, `rgba(240, 194, 102, ${0.05 * L.opacity})`);
+          halo.addColorStop(0, `rgba(255, 232, 162, ${0.28 * L.opacity})`);
+          halo.addColorStop(0.45, `rgba(244, 198, 106, ${0.12 * L.opacity})`);
+          halo.addColorStop(0.82, `rgba(180, 212, 255, ${0.04 * L.opacity})`);
           halo.addColorStop(1, 'rgba(240, 194, 102, 0)');
         } else {
-          halo.addColorStop(0, `rgba(255, 252, 238, ${0.22 * L.opacity})`);
-          halo.addColorStop(0.55, `rgba(255, 240, 200, ${0.08 * L.opacity})`);
+          halo.addColorStop(0, `rgba(255, 253, 240, ${0.34 * L.opacity})`);
+          halo.addColorStop(0.5, `rgba(255, 242, 202, ${0.14 * L.opacity})`);
           halo.addColorStop(1, 'rgba(255, 240, 200, 0)');
         }
-        ctx.fillStyle = halo; ctx.beginPath(); ctx.arc(L.x, L.y, beamPx * 1.05, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = halo; ctx.beginPath(); ctx.arc(L.x, L.y, beamPx * 1.12, 0, Math.PI * 2); ctx.fill();
         ctx.restore();
       }
     }
@@ -3238,6 +3352,7 @@
       document.getElementById('btn-open-add-city').classList.toggle('hidden', !isRealm || visiting);
       document.getElementById('btn-towns').classList.toggle('hidden', state.activeRealm !== 'EU');
       document.getElementById('map-tooltip').classList.add('hidden');
+      if (!isRealm) { state.touchSelectedRegId = null; document.getElementById('mobile-region-bar')?.classList.add('hidden'); }
 
       const vb = document.getElementById('visiting-banner');
       vb.classList.toggle('hidden', !visiting);
@@ -3280,12 +3395,53 @@
       return null;
     }
 
-    // Multi-touch Pinch-to-Zoom tracking (for buttery smooth mobile touch!)
+    // Multi-touch Pinch-to-Zoom, Mobile Two-Step Selection, Long-Press Link & Double-Tap Zoom
     const activePointers = new Map();
     let lastPinchDist = null;
+    let touchLanternTimer = null;
+    let pendingMobileRegion = null;
+    let lastTouchTap = { time: 0, x: 0, y: 0 };
+
+    function showMobileRegionBar(reg, geo) {
+      pendingMobileRegion = { reg, geo };
+      state.touchSelectedRegId = reg.id;
+      const bar = document.getElementById('mobile-region-bar');
+      const nameEl = document.getElementById('mobile-reg-name');
+      if (nameEl) nameEl.textContent = getRegionDisplayName(reg);
+      if (bar) bar.classList.remove('hidden');
+      document.getElementById('empty-realm-cta')?.classList.add('hidden');
+    }
+    function hideMobileRegionBar() {
+      pendingMobileRegion = null;
+      state.touchSelectedRegId = null;
+      document.getElementById('mobile-region-bar')?.classList.add('hidden');
+      updateStats();
+    }
+    document.getElementById('btn-mobile-reg-close')?.addEventListener('click', hideMobileRegionBar);
+    document.getElementById('btn-mobile-reg-action')?.addEventListener('click', () => {
+      if (!pendingMobileRegion) return;
+      const { reg, geo } = pendingMobileRegion;
+      hideMobileRegionBar();
+      playChime('click');
+      openAddCityModal({
+        lat: Math.round(geo.lat * 1000) / 1000,
+        lon: Math.round(geo.lon * 1000) / 1000,
+        country: getRegionDisplayName(reg),
+        verifiedSource: 'map',
+        verifiedRegionId: reg.id,
+        verifiedRegionName: getRegionDisplayName(reg)
+      });
+    });
+
+    function clearRouteDragTimer() {
+      if (state.routeDrag && state.routeDrag.longPressTimer) {
+        clearTimeout(state.routeDrag.longPressTimer);
+        state.routeDrag.longPressTimer = null;
+      }
+    }
 
     function findSnapTargetCity2D(mx, my, excludeId) {
-      let best = null, bestD = 34;
+      let best = null, bestD = 38;
       for (const c of getVisibleRealmCities(state.activeRealm)) {
         if (c.id === excludeId) continue;
         const p = project2D(c.lon, c.lat);
@@ -3303,6 +3459,7 @@
         lastPinchDist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
         state.cam.dragging = false;
         state.globe.dragging = false;
+        clearRouteDragTimer();
         state.routeDrag = null;
         return;
       }
@@ -3311,20 +3468,40 @@
         state.globe.targetRotLon = null; state.globe.targetRotLat = null;
         state.globe.lastX = e.clientX; state.globe.lastY = e.clientY;
       } else {
+        if (touchLanternTimer) { clearTimeout(touchLanternTimer); touchLanternTimer = null; }
         state.lantern.targetX = e.clientX; state.lantern.targetY = e.clientY; state.lantern.targetOpacity = 1.0;
+        const isTouch = e.pointerType === 'touch';
         const hitBeacon = (!state.pinDropMode && !isVisitingFriend()) ? hitTestCity2D(e.clientX, e.clientY) : null;
         if (hitBeacon) {
-          state.routeDrag = {
+          const dragObj = {
             fromCity: hitBeacon,
             startX: e.clientX, startY: e.clientY,
             curX: e.clientX, curY: e.clientY,
-            active: false, targetCity: null
+            active: false, targetCity: null,
+            isTouch, longPressTimer: null
           };
+          if (isTouch) {
+            // On touch, require a 350ms long-press before drag-to-connect so normal panning never misfires
+            dragObj.longPressTimer = setTimeout(() => {
+              if (state.routeDrag === dragObj && !dragObj.active) {
+                dragObj.active = true;
+                hideRoutePopover();
+                hideMobileRegionBar();
+                closeCityDrawer();
+                if (navigator.vibrate) try { navigator.vibrate(18); } catch {}
+                playChime('click');
+                spawnMagicBurst(dragObj.curX, dragObj.curY, 16, false);
+              }
+            }, 350);
+          }
+          state.routeDrag = dragObj;
           state.cam.dragging = false;
           state.cam.dragMoved = false;
+          state.cam.lastX = e.clientX; state.cam.lastY = e.clientY;
         } else {
           state.routeDrag = null;
           state.cam.dragging = true; state.cam.dragMoved = false;
+          state.cam.startX = e.clientX; state.cam.startY = e.clientY;
           state.cam.lastX = e.clientX; state.cam.lastY = e.clientY;
         }
       }
@@ -3358,13 +3535,14 @@
       }
 
       const mx = e.clientX, my = e.clientY;
-      if (e.pointerType !== 'touch') spawnCursorTrail(mx, my);
+      const isTouch = e.pointerType === 'touch';
+      if (!isTouch) spawnCursorTrail(mx, my);
       const tooltip = document.getElementById('map-tooltip');
 
       if (state.view === 'globe') {
         if (state.globe.dragging) {
           const dx = mx - state.globe.lastX, dy = my - state.globe.lastY;
-          if (Math.hypot(dx, dy) > 3) {
+          if (Math.hypot(dx, dy) > (isTouch ? 5 : 3)) {
             state.globe.dragMoved = true;
             const hint = document.getElementById('globe-hint-text');
             if (hint && !hint.dataset.dismissed) {
@@ -3402,19 +3580,34 @@
         return;
       }
 
-      // 2D Realm View: Cursor & Fingertip Flashlight!
+      // 2D Realm View: Cursor & Fingertip Spotlight Lantern!
+      if (touchLanternTimer) { clearTimeout(touchLanternTimer); touchLanternTimer = null; }
       state.lantern.targetX = mx; state.lantern.targetY = my; state.lantern.targetOpacity = 1.0;
 
       // Drag-to-connect from a lit city dot to another lit city dot
       if (state.routeDrag) {
         state.routeDrag.curX = mx; state.routeDrag.curY = my;
-        if (!state.routeDrag.active && Math.hypot(mx - state.routeDrag.startX, my - state.routeDrag.startY) > 7) {
-          state.routeDrag.active = true;
-          hideRoutePopover();
-          closeCityDrawer();
-          playChime('soft');
+        const moveDist = Math.hypot(mx - state.routeDrag.startX, my - state.routeDrag.startY);
+        if (!state.routeDrag.active) {
+          if (state.routeDrag.isTouch) {
+            // Moving finger before the 350ms long-press triggers seamlessly hands off to normal map panning!
+            if (moveDist > 10) {
+              clearRouteDragTimer();
+              state.routeDrag = null;
+              state.cam.dragging = true;
+              state.cam.dragMoved = true;
+              state.cam.lastX = mx; state.cam.lastY = my;
+              hideRoutePopover();
+            }
+            return;
+          } else if (moveDist > 7) {
+            state.routeDrag.active = true;
+            hideRoutePopover();
+            closeCityDrawer();
+            playChime('soft');
+          }
         }
-        if (state.routeDrag.active) {
+        if (state.routeDrag && state.routeDrag.active) {
           const snap = findSnapTargetCity2D(mx, my, state.routeDrag.fromCity.id);
           state.routeDrag.targetCity = snap;
           canvas.style.cursor = snap ? 'pointer' : 'crosshair';
@@ -3429,7 +3622,8 @@
 
       if (state.cam.dragging) {
         const dx = mx - state.cam.lastX, dy = my - state.cam.lastY;
-        if (Math.hypot(dx, dy) > 3) state.cam.dragMoved = true;
+        const totalMoved = Math.hypot(mx - (state.cam.startX ?? state.cam.lastX), my - (state.cam.startY ?? state.cam.lastY));
+        if (totalMoved > (isTouch ? 10 : 4)) state.cam.dragMoved = true;
         state.cam.x += dx; state.cam.y += dy;
         state.cam.targetX = state.cam.x; state.cam.targetY = state.cam.y;
         state.cam.lastX = mx; state.cam.lastY = my;
@@ -3447,7 +3641,7 @@
       state.hoveredRouteId = hitRoute ? hitRoute.route.id : null;
       state.hoveredRegionId = hitBeacon ? (hitBeacon._regionId || null) : (hitReg ? hitReg.id : null);
 
-      if (e.pointerType === 'touch') return; // skip floating mouse tooltip on touch
+      if (isTouch) return; // skip floating mouse tooltip on touch
 
       if (hitBeacon) {
         canvas.style.cursor = state.pinDropMode ? 'crosshair' : 'pointer';
@@ -3483,7 +3677,11 @@
     canvas.addEventListener('pointerup', (e) => {
       activePointers.delete(e.pointerId);
       if (activePointers.size < 2) lastPinchDist = null;
-      if (e.pointerType === 'touch') setTimeout(() => { state.lantern.targetOpacity = 0; }, 500);
+      const isTouch = e.pointerType === 'touch';
+      if (isTouch) {
+        if (touchLanternTimer) clearTimeout(touchLanternTimer);
+        touchLanternTimer = setTimeout(() => { state.lantern.targetOpacity = 0; touchLanternTimer = null; }, 2800);
+      }
 
       const mx = e.clientX, my = e.clientY;
       if (state.view === 'globe') {
@@ -3506,11 +3704,13 @@
       }
 
       if (state.routeDrag) {
+        clearRouteDragTimer();
         const drag = state.routeDrag;
         state.routeDrag = null;
         document.getElementById('map-tooltip').classList.add('hidden');
         if (!drag.active) {
-          hideRoutePopover(); spawnMagicBurst(mx, my, 26, true); playChime('click');
+          hideRoutePopover(); hideMobileRegionBar();
+          spawnMagicBurst(mx, my, 26, true); playChime('click');
           openCityDrawer(drag.fromCity.id); flyToCity2D(drag.fromCity);
           return;
         }
@@ -3560,15 +3760,35 @@
         return;
       }
 
+      // Double-tap to zoom in smoothly on touch!
+      if (isTouch) {
+        const nowTap = performance.now();
+        if (nowTap - lastTouchTap.time < 320 && Math.hypot(mx - lastTouchTap.x, my - lastTouchTap.y) < 40) {
+          lastTouchTap.time = 0;
+          hideMobileRegionBar();
+          const newZoom = Math.min(4.5, state.cam.targetZoom * 1.75);
+          const ratio = newZoom / state.cam.targetZoom;
+          const offX = mx - W / 2, offY = my - H / 2;
+          state.cam.targetX = offX - (offX - state.cam.targetX) * ratio;
+          state.cam.targetY = offY - (offY - state.cam.targetY) * ratio;
+          state.cam.targetZoom = newZoom;
+          playChime('soft');
+          return;
+        }
+        lastTouchTap = { time: nowTap, x: mx, y: my };
+      }
+
       const hitBeacon = hitTestCity2D(mx, my);
       if (hitBeacon) {
-        hideRoutePopover(); spawnMagicBurst(mx, my, 26, true); playChime('click');
+        hideRoutePopover(); hideMobileRegionBar();
+        spawnMagicBurst(mx, my, 26, true); playChime('click');
         openCityDrawer(hitBeacon.id); flyToCity2D(hitBeacon);
         return;
       }
 
       const hitRoute = hitTestRouteBadge2D(mx, my);
       if (hitRoute && !isVisitingFriend()) {
+        hideMobileRegionBar();
         spawnMagicBurst(mx, my, 14, false); playChime('soft');
         showRoutePopover(hitRoute.route, hitRoute.x, hitRoute.y);
         return;
@@ -3581,26 +3801,34 @@
         if (citiesHere && citiesHere.length) {
           let closest = citiesHere[0], bestD = Infinity;
           for (const c of citiesHere) { const p = project2D(c.lon, c.lat); const d = Math.hypot(mx - p.x, my - p.y); if (d < bestD) { bestD = d; closest = c; } }
-          hideRoutePopover(); spawnMagicBurst(mx, my, 26, true); playChime('click');
+          hideRoutePopover(); hideMobileRegionBar();
+          spawnMagicBurst(mx, my, 26, true); playChime('click');
           openCityDrawer(closest.id); flyToCity2D(closest);
         } else if (!isVisitingFriend()) {
-          hideRoutePopover(); spawnMagicBurst(mx, my, 16, false); playChime('soft');
-          openAddCityModal({
-            lat: Math.round(geo.lat * 1000) / 1000,
-            lon: Math.round(geo.lon * 1000) / 1000,
-            country: getRegionDisplayName(hitReg),
-            verifiedSource: 'map',
-            verifiedRegionId: hitReg.id,
-            verifiedRegionName: getRegionDisplayName(hitReg)
-          });
+          hideRoutePopover();
+          if (isTouch || W < 768) {
+            // Mobile two-step selection: lift & spotlight the province + show compact bottom action pill
+            spawnMagicBurst(mx, my, 12, false); playChime('soft');
+            showMobileRegionBar(hitReg, geo);
+          } else {
+            spawnMagicBurst(mx, my, 16, false); playChime('soft');
+            openAddCityModal({
+              lat: Math.round(geo.lat * 1000) / 1000,
+              lon: Math.round(geo.lon * 1000) / 1000,
+              country: getRegionDisplayName(hitReg),
+              verifiedSource: 'map',
+              verifiedRegionId: hitReg.id,
+              verifiedRegionName: getRegionDisplayName(hitReg)
+            });
+          }
         }
         return;
       }
 
-      hideRoutePopover(); spawnMagicBurst(mx, my, 10, false); playChime('soft');
+      hideRoutePopover(); hideMobileRegionBar(); spawnMagicBurst(mx, my, 10, false); playChime('soft');
     });
 
-    canvas.addEventListener('pointercancel', (e) => { activePointers.delete(e.pointerId); if (activePointers.size < 2) lastPinchDist = null; });
+    canvas.addEventListener('pointercancel', (e) => { activePointers.delete(e.pointerId); clearRouteDragTimer(); state.routeDrag = null; if (activePointers.size < 2) lastPinchDist = null; });
 
     canvas.addEventListener('wheel', (e) => {
       if (state.view !== 'realm') return;
