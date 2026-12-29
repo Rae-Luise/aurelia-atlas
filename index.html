@@ -2941,14 +2941,28 @@
 
       drawCompassRose(W < 640 ? 44 : 74, H - (W < 640 ? 115 : 112), W < 640 ? 22 : 34, isNight);
 
-      for (const reg of regions) { if (!visitedRegMap.has(reg.id)) drawUnvisitedRegion(reg, isNight); }
-      for (const reg of regions) { if (visitedRegMap.has(reg.id) && (state.regionLifts[reg.id] || 0) < 0.015) drawVisitedRegion(reg, isNight); }
+      // Draw base regions in strict area-descending order (largest -> smallest) so enclaves like
+      // Berlin (inside Brandenburg), Vienna, Prague, Canberra, and Moscow are never buried!
+      for (const reg of regions) {
+        if (!visitedRegMap.has(reg.id)) drawUnvisitedRegion(reg, isNight);
+        else if ((state.regionLifts[reg.id] || 0) < 0.015) drawVisitedRegion(reg, isNight);
+      }
 
       if (state.fogEnabled) drawFogOfWar(now, isNight, regions, visitedRegMap, visibleCities);
 
       const liftedVisited = regions.filter(r => visitedRegMap.has(r.id) && (state.regionLifts[r.id] || 0) >= 0.015)
-        .sort((a, b) => (state.regionLifts[a.id] || 0) - (state.regionLifts[b.id] || 0));
-      for (const reg of liftedVisited) drawVisitedRegion(reg, isNight);
+        .sort((a, b) => (state.regionLifts[a.id] || 0) - (state.regionLifts[b.id] || 0) || b.area - a.area);
+      for (const reg of liftedVisited) {
+        drawVisitedRegion(reg, isNight);
+        // Keep any enclave state inside this lifted region visible on top (e.g. Berlin inside Brandenburg)
+        for (const enc of regions) {
+          if (enc.id === reg.id || enc.area >= reg.area * 0.5) continue;
+          if (enc.bbox[0] >= reg.bbox[0] && enc.bbox[2] <= reg.bbox[2] && enc.bbox[1] >= reg.bbox[1] && enc.bbox[3] <= reg.bbox[3]) {
+            if (visitedRegMap.has(enc.id)) drawVisitedRegion(enc, isNight);
+            else drawUnvisitedRegion(enc, isNight);
+          }
+        }
+      }
 
       drawProvinceLabels(regions, visitedRegMap, visibleCities, isNight);
 
