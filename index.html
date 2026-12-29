@@ -321,6 +321,7 @@
           <h2 id="drawer-city-name" class="font-serif-atlas text-xl font-bold tracking-wide mt-0.5 leading-tight" style="color: var(--text-main);">柏林</h2>
           <p id="drawer-city-sub" class="text-[11px] mt-0.5 truncate" style="color: var(--text-sub);"></p>
           <p id="drawer-traveler-sign" class="hidden text-[10px] mt-1 font-medium tracking-wide truncate" style="color: var(--accent); opacity: 0.85;"></p>
+          <button id="btn-drawer-add-in-region" type="button" class="hidden mt-1.5 inline-flex items-center gap-1 text-[11px] px-2.5 py-0.5 rounded-full border cursor-pointer transition-opacity hover:opacity-90" style="border-color: var(--panel-border); background: var(--accent-soft); color: var(--accent);"></button>
         </div>
         <div id="drawer-stamp" class="w-12 h-12 shrink-0 opacity-85"></div>
       </div>
@@ -329,10 +330,6 @@
     <div class="overflow-y-auto atlas-scroll px-4 py-3 space-y-3">
       <!-- Editable fields (owner) vs Compact Read-Only Postcard (visiting friend) -->
       <div id="drawer-edit-fields" class="space-y-2.5">
-        <div>
-          <label class="block text-[11px] mb-0.5" style="color: var(--text-sub);" data-i18n="customNameLabel">显示名称</label>
-          <input id="drawer-custom-name" type="text" class="atlas-input w-full rounded-xl px-2.5 py-1 text-xs" />
-        </div>
         <div>
           <label class="block text-[11px] mb-0.5" style="color: var(--text-sub);" data-i18n="visitDateLabel">打卡月份</label>
           <div class="grid grid-cols-2 gap-2">
@@ -934,6 +931,7 @@
         dragConnectHint: '拖拽可连线', dragConnectSnap: '松开连线：{from} ⟶ {to}',
         dragConnectPrompt: '拖向另一座发光城市即可连线…',
         mobileLightHere: '✦ 点亮这里', mobileHoldToLink: '长按城市点拖动即可连线',
+        drawerAddInRegion: '+ 在{region}点亮更多城市',
         toastRouteDragCreated: '已连接 {from} ↔ {to}，请选择交通工具与耗时',
         homeBaseBadge: '✦ 大本营', smallTownBadge: '✧ 周边小城',
         visitDateLabel: '打卡月份', customNameLabel: '显示名称', memoryNoteLabel: '旅途手记',
@@ -1084,6 +1082,7 @@
         dragConnectHint: 'Drag to connect', dragConnectSnap: 'Release to link: {from} ⟶ {to}',
         dragConnectPrompt: 'Drag toward another lit city…',
         mobileLightHere: '✦ Illuminate', mobileHoldToLink: 'Hold a city dot, then drag to connect',
+        drawerAddInRegion: '+ Add more in {region}',
         toastRouteDragCreated: 'Linked {from} ↔ {to} — choose transport & duration',
         homeBaseBadge: '✦ Home Base', smallTownBadge: '✧ Nearby Town',
         visitDateLabel: 'Visit Month', customNameLabel: 'Display Name', memoryNoteLabel: 'Travel Notes',
@@ -1234,6 +1233,7 @@
         dragConnectHint: 'Zum Verbinden ziehen', dragConnectSnap: 'Loslassen: {from} ⟶ {to}',
         dragConnectPrompt: 'Zu einer anderen leuchtenden Stadt ziehen…',
         mobileLightHere: '✦ Erleuchten', mobileHoldToLink: 'Stadt gedrückt halten und ziehen',
+        drawerAddInRegion: '+ Mehr Orte in {region}',
         toastRouteDragCreated: 'Verbunden: {from} ↔ {to} — Verkehrsmittel & Dauer wählen',
         homeBaseBadge: '✦ Heimatbasis', smallTownBadge: '✧ Umland',
         visitDateLabel: 'Reisemonat', customNameLabel: 'Anzeigename', memoryNoteLabel: 'Reisenotizen',
@@ -3798,9 +3798,15 @@
       if (hitReg) {
         const visitedMap = getVisitedRegionMap(state.activeRealm);
         const citiesHere = visitedMap.get(hitReg.id);
+        let closest = null, bestD = Infinity;
         if (citiesHere && citiesHere.length) {
-          let closest = citiesHere[0], bestD = Infinity;
-          for (const c of citiesHere) { const p = project2D(c.lon, c.lat); const d = Math.hypot(mx - p.x, my - p.y); if (d < bestD) { bestD = d; closest = c; } }
+          for (const c of citiesHere) {
+            const p = project2D(c.lon, c.lat);
+            const d = Math.hypot(mx - p.x, my - (p.y - getCityElevPx(c)));
+            if (d < bestD) { bestD = d; closest = c; }
+          }
+        }
+        if (closest && (bestD <= 36 || isVisitingFriend())) {
           hideRoutePopover(); hideMobileRegionBar();
           spawnMagicBurst(mx, my, 26, true); playChime('click');
           openCityDrawer(closest.id); flyToCity2D(closest);
@@ -4364,12 +4370,23 @@
       document.getElementById('drawer-owner-footer').classList.toggle('hidden', readOnly);
       document.getElementById('btn-add-route-inline').classList.toggle('hidden', readOnly);
 
+      const addRegBtn = document.getElementById('btn-drawer-add-in-region');
+      if (addRegBtn) {
+        if (!readOnly && reg) {
+          addRegBtn.textContent = t('drawerAddInRegion', { region: getRegionDisplayName(reg) });
+          addRegBtn.dataset.regionId = reg.id;
+          addRegBtn.dataset.regionName = getRegionDisplayName(reg);
+          addRegBtn.classList.remove('hidden');
+        } else {
+          addRegBtn.classList.add('hidden');
+        }
+      }
+
       if (readOnly) {
         document.getElementById('drawer-ro-date').textContent = formatCityDate(city.date);
         document.getElementById('drawer-ro-text').textContent = getCityNote(city) || '✦';
       } else {
         populateDateSelectors(city.date || '');
-        document.getElementById('drawer-custom-name').value = city.customName || getCityName(city);
         document.getElementById('drawer-note').value = getCityNote(city);
         document.getElementById('btn-delete-city').classList.toggle('hidden', !!city.isHome);
       }
@@ -5366,14 +5383,25 @@
       state.myRoutes = state.myRoutes.filter(r => r.id !== state.selectedRouteId);
       saveState(); hideRoutePopover(); if (state.selectedCityId) renderCityDrawer(state.selectedCityId);
     });
+    document.getElementById('btn-drawer-add-in-region')?.addEventListener('click', (e) => {
+      const btn = e.currentTarget;
+      const city = state.myCities.find(c => c.id === state.selectedCityId);
+      const rid = btn.dataset.regionId, rname = btn.dataset.regionName;
+      closeDrawer();
+      playChime('click');
+      openAddCityModal({
+        lat: city ? city.lat : undefined,
+        lon: city ? city.lon : undefined,
+        country: rname || getRealmDisplayName(state.activeRealm),
+        verifiedSource: 'map',
+        verifiedRegionId: rid,
+        verifiedRegionName: rname
+      });
+    });
     document.getElementById('btn-save-city').addEventListener('click', () => {
       const city = state.myCities.find(c => c.id === state.selectedCityId);
       if (!city) return;
       city.date = readDateFromSelectors();
-      const nn = document.getElementById('drawer-custom-name').value.trim();
-      const defaultLocalized = city.names && (city.names[state.lang] || city.names.en || city.names.zh);
-      if (!nn || nn === defaultLocalized) delete city.customName;
-      else if (nn !== getCityName(city)) city.customName = nn;
       const newNote = document.getElementById('drawer-note').value;
       if (city.note && typeof city.note === 'object') {
         if (newNote !== getCityNote(city)) city.note[state.lang] = newNote;
