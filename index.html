@@ -7,6 +7,7 @@
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='15' fill='%230b1326' stroke='%23e6b85c' stroke-width='2'/%3E%3Ctext x='16' y='21' text-anchor='middle' font-size='16' fill='%23e6b85c'%3E%E2%9C%A6%3C/text%3E%3C/svg%3E" />
   <meta name="description" content="3D 星球与 2D 严丝合缝真实省州旅行打卡地图：手电筒驱雾、2.5D 浮起、昼夜羊皮纸/星图、中英德三语、账号登录、三档隐私开关与好友星球跃迁造访。" />
   <script src="https://www.gstatic.com/antigravity/web/dev/tailwindcss.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <style>
     * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
     html, body {
@@ -861,9 +862,12 @@
     //    When left empty, the app runs seamlessly in Interactive Local + Social Demo Mode!
     // =========================================================================
     const CLOUD_CONFIG = {
-      url: '',      // e.g. 'https://xxxx.baseapi.memfiredb.com' or 'https://xxxx.supabase.co'
-      anonKey: '',  // Public anon key (safe for frontend with RLS policies enabled)
+      url: 'https://dslvykqlryyhjmdqyuap.supabase.co',
+      anonKey: 'sb_publishable_HF4yy70lvsGeP-k_TdLPqA_rdrjIe9z',
     };
+    const sb = (CLOUD_CONFIG.url && CLOUD_CONFIG.anonKey && window.supabase && typeof window.supabase.createClient === 'function')
+      ? window.supabase.createClient(CLOUD_CONFIG.url, CLOUD_CONFIG.anonKey)
+      : null;
 
     // =========================================================================
     // 2. 100% SEAMLESS SHARED-ARC TOPOJSON GLOBAL GEOMETRY (177 Countries + 20 Realms)
@@ -1038,6 +1042,14 @@
         toastNicknameUpdated: '✦ 旅人昵称已更新为「{name}」',
         toastLangPrefSaved: '✦ 已保存语言偏好',
         toastAuthNeedEmailPw: '请输入邮箱与密码',
+        authWeakPw: '密码至少需要 6 位字符',
+        authInvalidCreds: '邮箱未注册或密码错误，请检查后重试',
+        authEmailExists: '该邮箱已注册，请直接切换到「登录」',
+        authCheckEmail: '✦ 注册成功！请前往邮箱点击确认链接后再登录',
+        authNeedLoginFriends: '请先登录账号，才能添加真实好友哦',
+        toastFriendReqSent: '✦ 已向「{name}」发送好友申请',
+        toastFriendAlready: '你们已经是好友或已发送过申请啦',
+        toastFriendSelf: '不能添加自己为好友哦',
         toastHomeBaseSet: '✦ 已将「{name}」设为你的出发大本营！',
         onboardSkip: '跳过',
         onboardPrev: '上一步',
@@ -1189,6 +1201,14 @@
         toastNicknameUpdated: '✦ Nickname updated to "{name}"',
         toastLangPrefSaved: '✦ Language preference saved',
         toastAuthNeedEmailPw: 'Please enter your email and password',
+        authWeakPw: 'Password must be at least 6 characters',
+        authInvalidCreds: 'Incorrect email or password, or account not registered',
+        authEmailExists: 'This email is already registered — please sign in instead',
+        authCheckEmail: '✦ Account created! Please check your email to confirm, then sign in',
+        authNeedLoginFriends: 'Please sign in first to add friends',
+        toastFriendReqSent: '✦ Friend request sent to {name}',
+        toastFriendAlready: 'Already friends or request already pending',
+        toastFriendSelf: 'You cannot add yourself as a friend',
         toastHomeBaseSet: '✦ "{name}" set as your Home Base!',
         onboardSkip: 'Skip',
         onboardPrev: 'Back',
@@ -1340,6 +1360,14 @@
         toastNicknameUpdated: '✦ Spitzname auf „{name}“ geändert',
         toastLangPrefSaved: '✦ Spracheinstellung gespeichert',
         toastAuthNeedEmailPw: 'Bitte E-Mail und Passwort eingeben',
+        authWeakPw: 'Passwort muss mindestens 6 Zeichen lang sein',
+        authInvalidCreds: 'E-Mail nicht registriert oder falsches Passwort',
+        authEmailExists: 'Diese E-Mail ist bereits registriert — bitte anmelden',
+        authCheckEmail: '✦ Konto erstellt! Bitte bestätige deine E-Mail und melde dich an',
+        authNeedLoginFriends: 'Bitte zuerst anmelden, um Freunde hinzuzufügen',
+        toastFriendReqSent: '✦ Freundschaftsanfrage an {name} gesendet',
+        toastFriendAlready: 'Ihr seid bereits befreundet oder eine Anfrage läuft schon',
+        toastFriendSelf: 'Du kannst dich nicht selbst hinzufügen',
         toastHomeBaseSet: '✦ „{name}“ als Heimatbasis gesetzt!',
         onboardSkip: 'Überspringen',
         onboardPrev: 'Zurück',
@@ -1771,6 +1799,9 @@
       state.pendingRequests = [];
     }
 
+    let cloudSyncTimer = null;
+    let suppressCloudSync = false;
+
     function saveState() {
       try {
         localStorage.setItem(STORAGE_KEY, JSON.stringify({
@@ -1787,6 +1818,167 @@
           themeManual: state.themeManual,
         }));
       } catch {}
+      if (!suppressCloudSync) scheduleCloudSync();
+    }
+
+    function scheduleCloudSync() {
+      if (!sb || !state.user || !state.user.id || state.user.id.startsWith('u_')) return;
+      if (cloudSyncTimer) clearTimeout(cloudSyncTimer);
+      cloudSyncTimer = setTimeout(() => { syncToCloudNow(); }, 600);
+    }
+
+    async function syncToCloudNow() {
+      if (!sb || !state.user || !state.user.id || state.user.id.startsWith('u_')) return;
+      const uid = state.user.id;
+      const firstCh = Array.from(state.user.name || '✦')[0].toUpperCase();
+      try {
+        await sb.from('profiles').upsert({
+          id: uid,
+          display_name: state.user.name || '旅人',
+          avatar: firstCh,
+          invite_code: state.user.inviteCode,
+          privacy: state.privacy || 'friends',
+          preferred_lang: state.lang || 'zh',
+          onboarding_completed: !!state.onboardingDone,
+          updated_at: new Date().toISOString()
+        }, { onConflict: 'id' });
+        await sb.from('user_atlases').upsert({
+          user_id: uid,
+          active_realms: state.myRealms || [],
+          cities: state.myCities || [],
+          routes: state.myRoutes || [],
+          updated_at: new Date().toISOString()
+        }, { onConflict: 'user_id' });
+      } catch (err) {
+        console.warn('Cloud sync warning:', err);
+      }
+    }
+
+    async function loadCloudFriends(uid) {
+      if (!sb || !uid) return;
+      try {
+        const { data: rows } = await sb
+          .from('friendships')
+          .select('id, requester_id, addressee_id, status')
+          .or(`requester_id.eq.${uid},addressee_id.eq.${uid}`);
+        if (!rows || !rows.length) {
+          state.friends = [];
+          state.pendingRequests = [];
+          return;
+        }
+        const acceptedPartnerIds = [];
+        const pendingRows = [];
+        for (const r of rows) {
+          if (r.status === 'accepted') {
+            acceptedPartnerIds.push(r.requester_id === uid ? r.addressee_id : r.requester_id);
+          } else if (r.status === 'pending' && r.addressee_id === uid) {
+            pendingRows.push(r);
+          }
+        }
+        const allIds = [...new Set([...acceptedPartnerIds, ...pendingRows.map(r => r.requester_id)])];
+        const profileMap = new Map();
+        const atlasMap = new Map();
+        if (allIds.length) {
+          const { data: profs } = await sb.from('profiles').select('id, display_name, avatar, invite_code, privacy, bio').in('id', allIds);
+          for (const p of (profs || [])) profileMap.set(p.id, p);
+          if (acceptedPartnerIds.length) {
+            const { data: atls } = await sb.from('user_atlases').select('user_id, active_realms, cities, routes').in('user_id', acceptedPartnerIds);
+            for (const a of (atls || [])) atlasMap.set(a.user_id, a);
+          }
+        }
+        state.friends = acceptedPartnerIds.map(pid => {
+          const p = profileMap.get(pid) || {};
+          const a = atlasMap.get(pid) || {};
+          return {
+            id: pid,
+            name: p.display_name || '旅人',
+            avatar: p.avatar || Array.from(p.display_name || '✦')[0].toUpperCase(),
+            code: p.invite_code || '',
+            privacy: p.privacy || 'friends',
+            bio: { zh: p.bio || '', en: p.bio || '', de: p.bio || '' },
+            unlockedRealms: Array.isArray(a.active_realms) ? a.active_realms : [],
+            cities: Array.isArray(a.cities) ? a.cities : [],
+            routes: Array.isArray(a.routes) ? a.routes : []
+          };
+        });
+        state.pendingRequests = pendingRows.map(r => {
+          const p = profileMap.get(r.requester_id) || {};
+          return {
+            id: r.requester_id,
+            friendshipId: r.id,
+            name: p.display_name || '旅人',
+            avatar: p.avatar || Array.from(p.display_name || '✦')[0].toUpperCase(),
+            code: p.invite_code || '',
+            privacy: p.privacy || 'friends',
+            bio: { zh: p.bio || '', en: p.bio || '', de: p.bio || '' },
+            unlockedRealms: [],
+            cities: [],
+            routes: []
+          };
+        });
+      } catch (err) {
+        console.warn('Cloud friends load warning:', err);
+      }
+    }
+
+    async function hydrateFromCloud(authUser, fallbackName = null) {
+      if (!sb || !authUser) return null;
+      const uid = authUser.id;
+      const email = authUser.email || '';
+      const meta = authUser.user_metadata || {};
+
+      let { data: prof } = await sb.from('profiles').select('*').eq('id', uid).maybeSingle();
+      if (!prof) {
+        const genName = fallbackName || meta.display_name || email.split('@')[0] || '旅人';
+        const genCode = 'ATLAS-' + Math.random().toString(36).slice(2, 6).toUpperCase();
+        const genLang = (meta.preferred_lang && I18N[meta.preferred_lang]) ? meta.preferred_lang : state.lang;
+        const firstCh = Array.from(genName)[0].toUpperCase();
+        const { data: inserted } = await sb.from('profiles').upsert({
+          id: uid,
+          display_name: genName,
+          avatar: firstCh,
+          invite_code: genCode,
+          privacy: 'friends',
+          preferred_lang: genLang,
+          onboarding_completed: false
+        }, { onConflict: 'id' }).select('*').single();
+        prof = inserted || { id: uid, display_name: genName, invite_code: genCode, privacy: 'friends', preferred_lang: genLang, onboarding_completed: false };
+      }
+
+      let { data: atlas } = await sb.from('user_atlases').select('*').eq('user_id', uid).maybeSingle();
+      if (!atlas) {
+        const { data: insertedAtlas } = await sb.from('user_atlases').upsert({
+          user_id: uid,
+          active_realms: [],
+          cities: [],
+          routes: []
+        }, { onConflict: 'user_id' }).select('*').single();
+        atlas = insertedAtlas || { active_realms: [], cities: [], routes: [] };
+      }
+
+      suppressCloudSync = true;
+      state.user = {
+        id: uid,
+        name: prof.display_name || email.split('@')[0],
+        email,
+        preferredLang: (prof.preferred_lang && I18N[prof.preferred_lang]) ? prof.preferred_lang : state.lang,
+        inviteCode: prof.invite_code
+      };
+      state.lang = state.user.preferredLang;
+      state.privacy = prof.privacy || 'friends';
+      state.onboardingDone = !!prof.onboarding_completed;
+      state.myRealms = Array.isArray(atlas.active_realms) ? atlas.active_realms : [];
+      state.myCities = Array.isArray(atlas.cities) ? atlas.cities : [];
+      state.myRoutes = Array.isArray(atlas.routes) ? atlas.routes : [];
+      state.visitingFriendId = null;
+      await loadCloudFriends(uid);
+      saveState();
+      suppressCloudSync = false;
+
+      applyLanguageUI();
+      updateViewChrome();
+      renderFriendsDrawer();
+      return prof;
     }
 
     // =========================================================================
@@ -4217,15 +4409,25 @@
             <button class="req-reject text-xs px-2 py-1 rounded-full opacity-70 hover:opacity-100 cursor-pointer">${t('rejectBtn')}</button>
           </div>
         `;
-        row.querySelector('.req-accept').onclick = () => {
-          state.pendingRequests = state.pendingRequests.filter(x => x.id !== req.id);
-          if (!state.friends.some(f => f.id === req.id)) state.friends.unshift(req);
+        row.querySelector('.req-accept').onclick = async () => {
+          if (sb && state.user && req.friendshipId) {
+            await sb.from('friendships').update({ status: 'accepted', updated_at: new Date().toISOString() }).eq('id', req.friendshipId);
+            await loadCloudFriends(state.user.id);
+          } else {
+            state.pendingRequests = state.pendingRequests.filter(x => x.id !== req.id);
+            if (!state.friends.some(f => f.id === req.id)) state.friends.unshift(req);
+          }
           saveState(); playChime('unlock');
           renderFriendsDrawer(); updateViewChrome();
           showToast(t('toastFriendAccepted', { name: req.name }));
         };
-        row.querySelector('.req-reject').onclick = () => {
-          state.pendingRequests = state.pendingRequests.filter(x => x.id !== req.id);
+        row.querySelector('.req-reject').onclick = async () => {
+          if (sb && state.user && req.friendshipId) {
+            await sb.from('friendships').update({ status: 'declined', updated_at: new Date().toISOString() }).eq('id', req.friendshipId);
+            await loadCloudFriends(state.user.id);
+          } else {
+            state.pendingRequests = state.pendingRequests.filter(x => x.id !== req.id);
+          }
           saveState(); renderFriendsDrawer(); updateViewChrome();
         };
         pendList.appendChild(row);
@@ -5154,14 +5356,35 @@
       });
     });
 
-    document.getElementById('btn-send-friend-req').addEventListener('click', () => {
-      const raw = document.getElementById('input-friend-code').value.trim().toUpperCase();
+    document.getElementById('btn-send-friend-req').addEventListener('click', async () => {
+      const inp = document.getElementById('input-friend-code');
+      const raw = inp.value.trim().toUpperCase();
       if (!raw) return;
+      if (sb) {
+        if (!state.user) { playChime('soft'); showToast(t('authNeedLoginFriends')); return; }
+        const { data: target } = await sb.from('profiles').select('id, display_name, invite_code').eq('invite_code', raw).maybeSingle();
+        if (target) {
+          if (target.id === state.user.id) { playChime('soft'); showToast(t('toastFriendSelf')); return; }
+          const { error } = await sb.from('friendships').insert({
+            requester_id: state.user.id,
+            addressee_id: target.id,
+            status: 'pending'
+          });
+          if (error) {
+            playChime('soft'); showToast(t('toastFriendAlready'));
+          } else {
+            inp.value = '';
+            playChime('unlock');
+            showToast(t('toastFriendReqSent', { name: target.display_name || raw }));
+          }
+          return;
+        }
+      }
       const found = DEMO_DISCOVERABLE_USERS[raw];
       if (found) {
         if (!state.friends.some(f => f.id === found.id)) state.friends.unshift(structuredClone(found));
         saveState(); renderFriendsDrawer(); playChime('unlock');
-        document.getElementById('input-friend-code').value = '';
+        inp.value = '';
         showToast(t('toastFriendAdded', { name: found.name }));
       } else {
         playChime('soft'); showToast(t('toastFriendNotFound'));
@@ -5277,24 +5500,91 @@
       }
     }
 
-    document.getElementById('btn-auth-submit').addEventListener('click', () => {
+    let authBusy = false;
+    document.getElementById('btn-auth-submit').addEventListener('click', async () => {
+      if (authBusy) return;
       const emailEl = document.getElementById('auth-email');
       const pwEl = document.getElementById('auth-password');
+      const submitBtn = document.getElementById('btn-auth-submit');
       const email = emailEl.value.trim();
       const pw = pwEl.value.trim();
       const nick = document.getElementById('auth-nickname').value.trim();
       if (!email) { showAuthError(t('toastAuthNeedEmailPw'), emailEl); return; }
       if (!pw) { showAuthError(t('toastAuthNeedEmailPw'), pwEl); return; }
+      const isSignup = authTabMode === 'signup';
+      if (isSignup && pw.length < 6) { showAuthError(t('authWeakPw'), pwEl); return; }
       clearAuthError();
       const displayName = nick || email.split('@')[0];
-      const isSignup = authTabMode === 'signup';
-      completeSignIn(displayName, email, { triggerTour: isSignup, freshAccount: isSignup });
+
+      if (!sb) {
+        completeSignIn(displayName, email, { triggerTour: isSignup, freshAccount: isSignup });
+        return;
+      }
+
+      authBusy = true;
+      const prevText = submitBtn.textContent;
+      submitBtn.disabled = true;
+      submitBtn.textContent = '…';
+      try {
+        if (isSignup) {
+          const { data, error } = await sb.auth.signUp({
+            email,
+            password: pw,
+            options: { data: { display_name: displayName, preferred_lang: state.lang } }
+          });
+          if (error) {
+            const msg = /already registered|exists/i.test(error.message) ? t('authEmailExists')
+              : (/password/i.test(error.message) ? t('authWeakPw') : error.message);
+            showAuthError(msg, emailEl);
+            return;
+          }
+          if (!data.session) {
+            // Email confirmation is turned on in Supabase Auth
+            showAuthError(t('authCheckEmail'));
+            return;
+          }
+          await hydrateFromCloud(data.user, displayName);
+          document.getElementById('account-modal').classList.add('hidden');
+          playChime('unlock');
+          showToast(t('toastLoggedIn', { name: state.user.name }));
+          if (!state.onboardingDone) setTimeout(() => openOnboardingTour(0), 260);
+        } else {
+          const { data, error } = await sb.auth.signInWithPassword({ email, password: pw });
+          if (error) {
+            const msg = /invalid login|invalid credentials/i.test(error.message) ? t('authInvalidCreds') : error.message;
+            showAuthError(msg, pwEl);
+            return;
+          }
+          await hydrateFromCloud(data.user);
+          document.getElementById('account-modal').classList.add('hidden');
+          playChime('unlock');
+          showToast(t('toastLoggedIn', { name: state.user.name }));
+          if (!state.onboardingDone) setTimeout(() => openOnboardingTour(0), 260);
+        }
+      } catch (err) {
+        showAuthError(err?.message || t('authInvalidCreds'));
+      } finally {
+        authBusy = false;
+        submitBtn.disabled = false;
+        submitBtn.textContent = prevText;
+      }
     });
     document.getElementById('btn-auth-guest').addEventListener('click', () => enterAsGuest(true));
-    document.getElementById('btn-auth-logout').addEventListener('click', () => {
+    document.getElementById('btn-auth-logout').addEventListener('click', async () => {
+      if (sb) { try { await sb.auth.signOut(); } catch {} }
+      suppressCloudSync = true;
       state.user = null;
       state.visitingFriendId = null;
-      saveState(); applyLanguageUI(); updateViewChrome();
+      state.myRealms = [];
+      state.myCities = [];
+      state.myRoutes = [];
+      state.friends = [];
+      state.pendingRequests = [];
+      state.view = 'globe';
+      state.activeRealm = null;
+      saveState();
+      suppressCloudSync = false;
+      applyLanguageUI(); updateViewChrome(); renderFriendsDrawer();
       document.getElementById('account-modal').classList.add('hidden');
       playChime('soft'); showToast(t('toastLoggedOut'));
     });
@@ -5500,12 +5790,29 @@
       showToast(added.length === 1 ? t('toastUnlocked', { name: getCityName(added[0]) }) : t('toastBatchUnlocked', { n: added.length }));
     });
 
-    (function init() {
+    (async function init() {
       loadSavedState();
       applyThemeUI();
       applyLanguageUI();
       updateViewChrome();
       requestAnimationFrame(render);
+      if (sb) {
+        try {
+          const { data: { session } } = await sb.auth.getSession();
+          if (session && session.user) {
+            await hydrateFromCloud(session.user);
+            return;
+          } else if (state.user) {
+            suppressCloudSync = true;
+            state.user = null;
+            saveState();
+            suppressCloudSync = false;
+            applyLanguageUI();
+          }
+        } catch (err) {
+          console.warn('Session check warning:', err);
+        }
+      }
       let guestEntered = false;
       try { guestEntered = sessionStorage.getItem('aurelia_guest_entered') === '1'; } catch {}
       if (!state.user && !guestEntered) {
