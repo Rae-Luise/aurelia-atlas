@@ -298,28 +298,19 @@
     </div>
   </div>
 
-  <!-- Replay Trip & Start/End Picker Popover -->
-  <div id="replay-picker" class="hidden fixed bottom-16 sm:bottom-20 left-3 z-[36] atlas-glass rounded-2xl p-3 w-[280px] max-w-[calc(100vw-24px)] space-y-2.5 shadow-2xl">
-    <div class="flex items-center justify-between pb-1.5 border-b" style="border-color: var(--panel-border);">
-      <span id="replay-picker-title" class="text-xs font-semibold" style="color: var(--text-main);">设置重温旅途</span>
+  <!-- One-Click Replay Trip Picker (only shown when multiple trips exist) -->
+  <div id="replay-picker" class="hidden fixed bottom-16 sm:bottom-20 left-3 z-[36] atlas-glass rounded-2xl p-2.5 w-[264px] max-w-[calc(100vw-24px)] space-y-1.5 shadow-2xl">
+    <div class="flex items-center justify-between px-1.5 pb-1 border-b" style="border-color: var(--panel-border);">
+      <span id="replay-picker-title" class="text-xs font-semibold" style="color: var(--text-main);">选择要重温的旅程</span>
       <button id="btn-close-replay-picker" class="text-xs opacity-60 hover:opacity-100 cursor-pointer px-1">✕</button>
     </div>
-    <div id="replay-picker-list" class="space-y-1 max-h-[150px] overflow-y-auto atlas-scroll"></div>
-    <div class="space-y-1.5 pt-1 border-t" style="border-color: var(--panel-border);">
-      <div class="flex items-center gap-1.5">
-        <span id="replay-start-label" class="text-[11px] shrink-0" style="color: var(--text-sub);">起点</span>
-        <select id="replay-start-select" class="atlas-input flex-1 min-w-0 rounded-lg px-2 py-1 text-xs cursor-pointer"></select>
-        <button id="btn-replay-reverse" type="button" class="atlas-btn rounded-lg px-2 py-1 text-[11px] border shrink-0 cursor-pointer" style="border-color: var(--panel-border);" title="反转起终点">⇄ 反向</button>
-      </div>
-      <div id="replay-order-preview" class="text-[11px] leading-snug px-2 py-1.5 rounded-xl truncate" style="background: var(--input-bg); color: var(--text-sub);"></div>
-    </div>
-    <button id="btn-replay-go" type="button" class="w-full py-2 rounded-full text-xs font-semibold cursor-pointer shadow-md transition-transform active:scale-95" style="background: var(--accent); color: #16110a;">▶ 开始重温</button>
+    <div id="replay-picker-list" class="space-y-1 max-h-[240px] overflow-y-auto atlas-scroll"></div>
   </div>
 
   <datalist id="trip-name-suggestions"></datalist>
 
-  <!-- Route Quick Transport, Trip Group & Transit Time Popover -->
-  <div id="route-popover" class="hidden fixed z-[35] atlas-glass rounded-2xl p-2.5 flex flex-col gap-2 min-w-[248px]" style="transform: translate(-50%, -115%);">
+  <!-- Route Quick Transport, Unified Trip Tag & Transit Time Popover -->
+  <div id="route-popover" class="hidden fixed z-[35] atlas-glass rounded-2xl p-2.5 flex flex-col gap-2 w-[274px] max-w-[calc(100vw-24px)]" style="transform: translate(-50%, -110%);">
     <div class="flex items-center justify-between gap-1.5 px-1">
       <div class="flex items-center gap-1.5 min-w-0">
         <span id="route-pop-title" class="text-xs font-medium truncate" style="color: var(--text-main);"></span>
@@ -328,17 +319,39 @@
       <button id="route-pop-close" class="text-xs opacity-60 hover:opacity-100 cursor-pointer px-1">✕</button>
     </div>
     <div id="route-pop-modes" class="grid grid-cols-5 gap-1"></div>
+
+    <!-- Unified Trip Tag Selector (Name + Date Range + Start City + Loop Direction live on the Trip!) -->
     <div class="space-y-1.5 pt-1 border-t" style="border-color: var(--panel-border);">
       <div class="flex items-center gap-1.5">
         <span class="text-xs opacity-75 shrink-0">🏷</span>
-        <input id="route-pop-trip" type="text" list="trip-name-suggestions" class="atlas-input flex-1 min-w-0 rounded-lg px-2 py-1 text-xs" placeholder="旅程名（选填，如 2024秋·德捷行）" />
+        <select id="route-pop-trip-select" class="atlas-input flex-1 min-w-0 rounded-lg px-2 py-1 text-xs cursor-pointer"></select>
+        <button id="route-pop-trip-edit" type="button" class="hidden atlas-btn rounded-lg px-2 py-1 text-[11px] border cursor-pointer shrink-0" style="border-color: var(--panel-border); color: var(--accent);" title="编辑旅程设置">✎</button>
       </div>
-      <div class="flex items-center gap-1">
-        <span class="text-xs opacity-75 shrink-0">📅</span>
-        <input id="route-pop-trip-start" type="date" class="atlas-input flex-1 min-w-0 rounded-lg px-1.5 py-1 text-[11px]" title="开始日期（选填）" />
-        <span class="text-[10px] opacity-55 shrink-0">–</span>
-        <input id="route-pop-trip-end" type="date" class="atlas-input flex-1 min-w-0 rounded-lg px-1.5 py-1 text-[11px]" title="结束日期（选填）" />
+
+      <!-- Inline Trip Settings Editor (Name, Date Range, Start City, Loop Direction) -->
+      <div id="trip-editor-box" class="hidden p-2 rounded-xl border space-y-1.5" style="border-color: var(--accent); background: var(--input-bg);">
+        <input id="trip-ed-name" type="text" class="atlas-input w-full rounded-lg px-2 py-1 text-xs" placeholder="旅程名称（如 2024秋·德捷行）" />
+        <div class="flex items-center gap-1">
+          <span class="text-[11px] opacity-75 shrink-0">📅</span>
+          <input id="trip-ed-start" type="date" class="atlas-input flex-1 min-w-0 rounded-lg px-1.5 py-1 text-[11px]" />
+          <span class="text-[10px] opacity-55 shrink-0">–</span>
+          <input id="trip-ed-end" type="date" class="atlas-input flex-1 min-w-0 rounded-lg px-1.5 py-1 text-[11px]" />
+        </div>
+        <div class="flex items-center gap-1.5">
+          <span id="trip-ed-origin-label" class="text-[11px] shrink-0" style="color: var(--text-sub);">起点</span>
+          <select id="trip-ed-origin" class="atlas-input flex-1 min-w-0 rounded-lg px-2 py-1 text-xs cursor-pointer"></select>
+        </div>
+        <div id="trip-ed-loop-wrap" class="hidden space-y-1">
+          <div id="trip-ed-loop-label" class="text-[10px]" style="color: var(--text-sub);">环线方向（出发第一站）</div>
+          <div id="trip-ed-loop-btns" class="flex flex-wrap gap-1"></div>
+        </div>
+        <div id="trip-ed-preview" class="text-[10px] opacity-75 truncate px-1" style="color: var(--accent);"></div>
+        <div class="flex items-center justify-end gap-1.5 pt-0.5">
+          <button id="btn-trip-ed-cancel" type="button" class="text-[11px] px-2 py-0.5 rounded-lg opacity-70 hover:opacity-100 cursor-pointer">取消</button>
+          <button id="btn-trip-ed-save" type="button" class="text-[11px] px-2.5 py-0.5 rounded-lg font-semibold cursor-pointer" style="background: var(--accent); color: #16110a;">保存旅程</button>
+        </div>
       </div>
+
       <div class="flex items-center gap-1.5">
         <span class="text-xs opacity-75 shrink-0">⏱</span>
         <input id="route-pop-duration" type="text" class="atlas-input flex-1 min-w-0 rounded-lg px-2 py-1 text-xs" data-i18n-placeholder="routeDurationPlaceholder" placeholder="路程时间（选填，如 2小时）" />
@@ -5361,18 +5374,39 @@
       }
     }
 
+    function getRealmTripCatalog(realmKey = state.activeRealm) {
+      const map = new Map();
+      for (const r of getActiveRoutes()) {
+        if (r.realm !== realmKey) continue;
+        const name = (r.trip || '').trim();
+        if (!name) continue;
+        if (!map.has(name)) {
+          map.set(name, {
+            name,
+            tripStart: (r.tripStart || '').trim(),
+            tripEnd: (r.tripEnd || '').trim(),
+            tripOrigin: (r.tripOrigin || '').trim(),
+            tripFirstNext: (r.tripFirstNext || '').trim(),
+            routes: []
+          });
+        }
+        const entry = map.get(name);
+        entry.routes.push(r);
+        if (!entry.tripStart && r.tripStart) entry.tripStart = r.tripStart.trim();
+        if (!entry.tripEnd && r.tripEnd) entry.tripEnd = r.tripEnd.trim();
+        if (!entry.tripOrigin && r.tripOrigin) entry.tripOrigin = r.tripOrigin.trim();
+        if (!entry.tripFirstNext && r.tripFirstNext) entry.tripFirstNext = r.tripFirstNext.trim();
+      }
+      return [...map.values()];
+    }
+
     function refreshTripSuggestions() {
       const dl = document.getElementById('trip-name-suggestions');
       if (!dl) return;
-      const names = [...new Set(
-        getActiveRoutes()
-          .filter(r => r.realm === state.activeRealm && (r.trip || '').trim())
-          .map(r => r.trip.trim())
-      )];
       dl.innerHTML = '';
-      for (const n of names) {
+      for (const tr of getRealmTripCatalog(state.activeRealm)) {
         const opt = document.createElement('option');
-        opt.value = n;
+        opt.value = tr.name;
         dl.appendChild(opt);
       }
     }
@@ -5380,27 +5414,228 @@
     function findTripDatesByName(tripName) {
       const key = (tripName || '').trim();
       if (!key) return null;
-      const match = getActiveRoutes().find(r => r.realm === state.activeRealm && (r.trip || '').trim() === key && (r.tripStart || r.tripEnd));
-      return match ? { tripStart: match.tripStart || '', tripEnd: match.tripEnd || '' } : null;
+      const found = getRealmTripCatalog(state.activeRealm).find(tr => tr.name === key);
+      return found ? { tripStart: found.tripStart, tripEnd: found.tripEnd, tripOrigin: found.tripOrigin, tripFirstNext: found.tripFirstNext } : null;
+    }
+
+    let tripEditorState = null;
+
+    function closeTripEditor() {
+      tripEditorState = null;
+      document.getElementById('trip-editor-box')?.classList.add('hidden');
+    }
+
+    function populateRoutePopTripSelect(route) {
+      const sel = document.getElementById('route-pop-trip-select');
+      const editBtn = document.getElementById('route-pop-trip-edit');
+      if (!sel) return;
+      const trips = getRealmTripCatalog(route.realm || state.activeRealm);
+      const curTrip = (route.trip || '').trim();
+      sel.innerHTML = '';
+
+      const noneOpt = document.createElement('option');
+      noneOpt.value = '';
+      noneOpt.textContent = state.lang === 'zh' ? '— 未分组旅程 —' : (state.lang === 'de' ? '— Keine Reise —' : '— No trip tag —');
+      sel.appendChild(noneOpt);
+
+      for (const tr of trips) {
+        const opt = document.createElement('option');
+        opt.value = tr.name;
+        const dStr = formatTripDateRange(tr.tripStart, tr.tripEnd);
+        opt.textContent = dStr ? `✦ ${tr.name} (${dStr})` : `✦ ${tr.name}`;
+        sel.appendChild(opt);
+      }
+
+      const newOpt = document.createElement('option');
+      newOpt.value = '__NEW__';
+      newOpt.textContent = state.lang === 'zh' ? '+ 新建旅程标签…' : (state.lang === 'de' ? '+ Neue Reise erstellen…' : '+ Create new trip…');
+      sel.appendChild(newOpt);
+
+      sel.value = curTrip;
+      if (editBtn) {
+        editBtn.classList.toggle('hidden', !curTrip);
+        editBtn.title = state.lang === 'zh' ? '编辑旅程日期/起点' : (state.lang === 'de' ? 'Reise bearbeiten' : 'Edit trip');
+      }
+    }
+
+    function refreshTripEditorLoopUI() {
+      if (!tripEditorState) return;
+      const { routes, realmCities } = tripEditorState;
+      const originId = document.getElementById('trip-ed-origin')?.value || '';
+      tripEditorState.originId = originId;
+      const cityMap = new Map(realmCities.map(c => [c.id, getCityName(c)]));
+
+      // Find unique neighbors directly connected to originId within this trip's routes
+      const neighborIds = [];
+      const seenN = new Set();
+      for (const r of routes) {
+        let nb = '';
+        if (r.from === originId) nb = r.to;
+        else if (r.to === originId) nb = r.from;
+        if (nb && !seenN.has(nb)) { seenN.add(nb); neighborIds.push(nb); }
+      }
+
+      const loopWrap = document.getElementById('trip-ed-loop-wrap');
+      const loopBtns = document.getElementById('trip-ed-loop-btns');
+      const loopLbl = document.getElementById('trip-ed-loop-label');
+      if (loopWrap && loopBtns) {
+        if (neighborIds.length >= 2) {
+          if (!seenN.has(tripEditorState.firstNextId)) tripEditorState.firstNextId = neighborIds[0];
+          if (loopLbl) {
+            loopLbl.textContent = state.lang === 'zh' ? '环线方向（从起点先去哪站）' : (state.lang === 'de' ? 'Richtung (erstes Ziel ab Start)' : 'Loop direction (first stop from start)');
+          }
+          loopBtns.innerHTML = '';
+          const firstPrefix = state.lang === 'zh' ? '先去 ' : (state.lang === 'de' ? 'Zuerst ' : 'First → ');
+          for (const nid of neighborIds) {
+            const active = tripEditorState.firstNextId === nid;
+            const b = document.createElement('button');
+            b.type = 'button';
+            b.className = 'text-[11px] px-2 py-0.5 rounded-full border cursor-pointer transition-all';
+            b.style.borderColor = active ? 'var(--accent)' : 'var(--panel-border)';
+            b.style.background = active ? 'var(--accent)' : 'transparent';
+            b.style.color = active ? '#16110a' : 'var(--text-main)';
+            b.style.fontWeight = active ? '700' : '500';
+            b.textContent = `${firstPrefix}${cityMap.get(nid) || nid}`;
+            b.onclick = () => {
+              tripEditorState.firstNextId = nid;
+              refreshTripEditorLoopUI();
+              playChime('soft');
+            };
+            loopBtns.appendChild(b);
+          }
+          loopWrap.classList.remove('hidden');
+        } else {
+          tripEditorState.firstNextId = '';
+          loopWrap.classList.add('hidden');
+        }
+      }
+
+      const prevEl = document.getElementById('trip-ed-preview');
+      if (prevEl) {
+        const order = buildReplayRouteOrder(routes, realmCities, originId, tripEditorState.firstNextId);
+        const stops = [];
+        for (const seg of order) {
+          const a = cityMap.get(seg.from) || seg.from;
+          const b = cityMap.get(seg.to) || seg.to;
+          if (!stops.length || stops[stops.length - 1] !== a) stops.push(a);
+          stops.push(b);
+        }
+        prevEl.textContent = stops.join(' ⟶ ');
+        prevEl.title = stops.join(' ⟶ ');
+      }
+    }
+
+    function openTripEditor(route, { isNew = false } = {}) {
+      const box = document.getElementById('trip-editor-box');
+      if (!box || !route) return;
+      const realmKey = route.realm || state.activeRealm;
+      const realmCities = getActiveCities().filter(c => c.realm === realmKey);
+      const oldName = isNew ? '' : (route.trip || '').trim();
+      const existing = oldName ? getRealmTripCatalog(realmKey).find(tr => tr.name === oldName) : null;
+      const tripRoutes = existing ? existing.routes : [route];
+
+      const nameEl = document.getElementById('trip-ed-name');
+      const startEl = document.getElementById('trip-ed-start');
+      const endEl = document.getElementById('trip-ed-end');
+      const originSel = document.getElementById('trip-ed-origin');
+      const originLbl = document.getElementById('trip-ed-origin-label');
+      const cancelBtn = document.getElementById('btn-trip-ed-cancel');
+      const saveBtn = document.getElementById('btn-trip-ed-save');
+
+      if (nameEl) {
+        nameEl.value = oldName;
+        nameEl.placeholder = state.lang === 'zh' ? '旅程名称（如 2024秋·德捷行）' : (state.lang === 'de' ? 'Reisename (z.B. Herbst 2024)' : 'Trip name (e.g. Autumn 2024)');
+      }
+      if (startEl) startEl.value = existing ? existing.tripStart : '';
+      if (endEl) endEl.value = existing ? existing.tripEnd : '';
+      if (originLbl) originLbl.textContent = state.lang === 'zh' ? '起点' : (state.lang === 'de' ? 'Start' : 'Start');
+      if (cancelBtn) cancelBtn.textContent = state.lang === 'zh' ? '取消' : (state.lang === 'de' ? 'Abbrechen' : 'Cancel');
+      if (saveBtn) saveBtn.textContent = state.lang === 'zh' ? '保存旅程' : (state.lang === 'de' ? 'Speichern' : 'Save trip');
+
+      const cityIds = [];
+      const seenC = new Set();
+      for (const r of tripRoutes) {
+        if (!seenC.has(r.from)) { seenC.add(r.from); cityIds.push(r.from); }
+        if (!seenC.has(r.to)) { seenC.add(r.to); cityIds.push(r.to); }
+      }
+      originSel.innerHTML = '';
+      for (const cid of cityIds) {
+        const c = realmCities.find(x => x.id === cid);
+        if (!c) continue;
+        const opt = document.createElement('option');
+        opt.value = cid;
+        opt.textContent = getCityName(c);
+        originSel.appendChild(opt);
+      }
+      const initOrigin = (existing?.tripOrigin && seenC.has(existing.tripOrigin)) ? existing.tripOrigin : (route.from || cityIds[0] || '');
+      originSel.value = initOrigin;
+
+      tripEditorState = {
+        routeId: route.id,
+        oldName,
+        isNew,
+        routes: tripRoutes,
+        realmCities,
+        originId: initOrigin,
+        firstNextId: existing?.tripFirstNext || ''
+      };
+      refreshTripEditorLoopUI();
+      box.classList.remove('hidden');
+      if (isNew && nameEl) setTimeout(() => nameEl.focus(), 40);
+    }
+
+    function commitTripEditor() {
+      if (!tripEditorState || isVisitingFriend()) return;
+      const route = state.myRoutes.find(x => x.id === tripEditorState.routeId);
+      if (!route) { closeTripEditor(); return; }
+      const nameEl = document.getElementById('trip-ed-name');
+      const newName = (nameEl?.value || '').trim();
+      if (!newName) {
+        nameEl?.focus();
+        showToast(state.lang === 'zh' ? '请先输入旅程名称' : (state.lang === 'de' ? 'Bitte gib einen Reisenamen ein' : 'Please enter a trip name'));
+        return;
+      }
+      const sVal = document.getElementById('trip-ed-start')?.value || '';
+      const eVal = document.getElementById('trip-ed-end')?.value || '';
+      const originId = document.getElementById('trip-ed-origin')?.value || route.from;
+      const firstNextId = tripEditorState.firstNextId || '';
+      const realmKey = route.realm || state.activeRealm;
+
+      // Update current route + all routes belonging to oldName (or matching newName) so metadata stays 100% unified on the trip tag
+      const targets = new Set([route]);
+      for (const r of state.myRoutes) {
+        if (r.realm !== realmKey) continue;
+        const rn = (r.trip || '').trim();
+        if ((tripEditorState.oldName && rn === tripEditorState.oldName) || rn === newName) {
+          targets.add(r);
+        }
+      }
+      for (const r of targets) {
+        r.trip = newName;
+        applyTripDatesToRoute(r, sVal, eVal);
+        if (originId) r.tripOrigin = originId; else delete r.tripOrigin;
+        if (firstNextId) r.tripFirstNext = firstNextId; else delete r.tripFirstNext;
+      }
+
+      refreshTripSuggestions();
+      saveState();
+      closeTripEditor();
+      populateRoutePopTripSelect(route);
+      if (state.selectedCityId) renderCityDrawer(state.selectedCityId);
+      playChime('click');
+      showToast(state.lang === 'zh' ? `✦ 旅程「${newName}」已保存` : (state.lang === 'de' ? `✦ Reise „${newName}“ gespeichert` : `✦ Trip "${newName}" saved`));
     }
 
     // ---- Route Popover & Batch/Single Add City ----
     function showRoutePopover(route, x, y, autoFocusDuration = false) {
       state.selectedRouteId = route.id;
+      closeTripEditor();
       refreshTripSuggestions();
       const pop = document.getElementById('route-popover');
       const ac = getActiveCities();
       const c1 = ac.find(c => c.id === route.from), c2 = ac.find(c => c.id === route.to);
       document.getElementById('route-pop-title').textContent = `${getCityName(c1)} ⟶ ${getCityName(c2)}`;
-      const tripEl = document.getElementById('route-pop-trip');
-      if (tripEl) {
-        tripEl.value = (route.trip || '').trim();
-        tripEl.placeholder = state.lang === 'zh' ? '旅程名（选填，如 2024秋·德捷行）' : (state.lang === 'de' ? 'Reisename (optional)' : 'Trip name (optional)');
-      }
-      const startEl = document.getElementById('route-pop-trip-start');
-      const endEl = document.getElementById('route-pop-trip-end');
-      if (startEl) startEl.value = (route.tripStart || '').trim();
-      if (endEl) endEl.value = (route.tripEnd || '').trim();
+      populateRoutePopTripSelect(route);
       const addTripBtn = document.getElementById('route-pop-add-trip');
       if (addTripBtn) {
         addTripBtn.textContent = state.lang === 'zh' ? '+ 记为新一趟' : (state.lang === 'de' ? '+ Neue Reise' : '+ Add another trip');
@@ -6134,12 +6369,21 @@
     function enterPinDropMode() { document.getElementById('add-city-modal').classList.add('hidden'); state.pinDropMode = true; document.body.classList.add('pin-drop-mode'); document.getElementById('pin-drop-banner').classList.remove('hidden'); }
     function exitPinDropMode() { state.pinDropMode = false; document.body.classList.remove('pin-drop-mode'); document.getElementById('pin-drop-banner').classList.add('hidden'); }
 
-    function buildReplayRouteOrder(routes, realmCities, startCityId = '', reversed = false) {
+    function buildReplayRouteOrder(routes, realmCities, startCityId = '', firstNextId = '') {
       if (!routes.length) return [];
       const remaining = routes.map(r => ({ ...r, _rev: false }));
       const ordered = [];
 
       const pickFirst = () => {
+        if (startCityId && firstNextId) {
+          let idx = remaining.findIndex(r => r.from === startCityId && r.to === firstNextId);
+          if (idx >= 0) return remaining.splice(idx, 1)[0];
+          idx = remaining.findIndex(r => r.to === startCityId && r.from === firstNextId);
+          if (idx >= 0) {
+            const r = remaining.splice(idx, 1)[0];
+            return { ...r, from: r.to, to: r.from, _rev: !r._rev };
+          }
+        }
         if (startCityId) {
           let idx = remaining.findIndex(r => r.from === startCityId);
           if (idx >= 0) return remaining.splice(idx, 1)[0];
@@ -6171,10 +6415,6 @@
         }
         ordered.push(remaining.splice(0, 1)[0]);
       }
-
-      if (reversed) {
-        return ordered.reverse().map(r => ({ ...r, from: r.to, to: r.from, _rev: !r._rev }));
-      }
       return ordered;
     }
 
@@ -6182,12 +6422,12 @@
       document.getElementById('replay-picker')?.classList.add('hidden');
     }
 
-    function launchReplayWithRoutes(routes, realmCities, tripName = '', startCityId = '', reversed = false) {
+    function launchReplayWithRoutes(routes, realmCities, tripName = '', startCityId = '', firstNextId = '') {
       hideReplayPicker();
       closeDrawer();
       hideRoutePopover();
       hideMobileRegionBar();
-      const order = buildReplayRouteOrder(routes, realmCities, startCityId, reversed);
+      const order = buildReplayRouteOrder(routes, realmCities, startCityId, firstNextId);
       if (!order.length) return;
       state.replay.active = true;
       state.replay.tripName = tripName || '';
@@ -6204,132 +6444,37 @@
       playChime('unfold');
     }
 
-    let replayPickerState = null;
-
-    function refreshReplayPickerPreview() {
-      if (!replayPickerState) return;
-      const { routes, realmCities, startCityId, reversed } = replayPickerState;
-      const previewEl = document.getElementById('replay-order-preview');
-      if (!previewEl) return;
-      const order = buildReplayRouteOrder(routes, realmCities, startCityId, reversed);
-      const cityMap = new Map(realmCities.map(c => [c.id, getCityName(c)]));
-      const stops = [];
-      for (const seg of order) {
-        const a = cityMap.get(seg.from) || seg.from;
-        const b = cityMap.get(seg.to) || seg.to;
-        if (!stops.length || stops[stops.length - 1] !== a) stops.push(a);
-        stops.push(b);
-      }
-      previewEl.textContent = stops.join(' ⟶ ');
-      previewEl.title = stops.join(' ⟶ ');
-    }
-
-    function syncReplayStartDropdown() {
-      if (!replayPickerState) return;
-      const sel = document.getElementById('replay-start-select');
-      if (!sel) return;
-      const { routes, realmCities } = replayPickerState;
-      const involvedIds = [];
-      const seen = new Set();
-      for (const r of routes) {
-        if (!seen.has(r.from)) { seen.add(r.from); involvedIds.push(r.from); }
-        if (!seen.has(r.to)) { seen.add(r.to); involvedIds.push(r.to); }
-      }
-      sel.innerHTML = '';
-      for (const cid of involvedIds) {
-        const c = realmCities.find(x => x.id === cid);
-        if (!c) continue;
-        const opt = document.createElement('option');
-        opt.value = cid;
-        opt.textContent = getCityName(c);
-        sel.appendChild(opt);
-      }
-      if (!seen.has(replayPickerState.startCityId)) {
-        const defaultOrder = buildReplayRouteOrder(routes, realmCities);
-        replayPickerState.startCityId = defaultOrder[0]?.from || involvedIds[0] || '';
-      }
-      sel.value = replayPickerState.startCityId;
-      refreshReplayPickerPreview();
-    }
-
-    function openReplayPicker(rawRoutes, realmCities) {
+    function openReplayPicker(rawRoutes, realmCities, tripEntries) {
       const picker = document.getElementById('replay-picker');
       const list = document.getElementById('replay-picker-list');
       const title = document.getElementById('replay-picker-title');
       if (!picker || !list) { launchReplayWithRoutes(rawRoutes, realmCities, ''); return; }
       if (!picker.classList.contains('hidden')) { hideReplayPicker(); return; }
 
-      title.textContent = state.lang === 'zh' ? '设置重温旅途' : (state.lang === 'de' ? 'Reisevorschau einstellen' : 'Replay Journey');
-      const startLbl = document.getElementById('replay-start-label');
-      if (startLbl) startLbl.textContent = state.lang === 'zh' ? '起点' : (state.lang === 'de' ? 'Start' : 'Start');
-      const revBtn = document.getElementById('btn-replay-reverse');
-      if (revBtn) revBtn.textContent = state.lang === 'zh' ? '⇄ 反向' : (state.lang === 'de' ? '⇄ Umkehren' : '⇄ Reverse');
-      const goBtn = document.getElementById('btn-replay-go');
-      if (goBtn) goBtn.textContent = state.lang === 'zh' ? '▶ 开始重温' : (state.lang === 'de' ? '▶ Abspielen' : '▶ Start Replay');
+      title.textContent = state.lang === 'zh' ? '选择要重温的旅程' : (state.lang === 'de' ? 'Reise zum Abspielen wählen' : 'Choose a journey to replay');
+      list.innerHTML = '';
 
-      const tripMap = new Map();
-      for (const r of rawRoutes) {
-        const name = (r.trip || '').trim();
-        const dateRange = formatTripDateRange(r.tripStart, r.tripEnd);
-        if (!name && !dateRange) continue;
-        const key = name || `📅 ${dateRange}`;
-        if (!tripMap.has(key)) tripMap.set(key, { key, label: name || dateRange, dateRange, routes: [] });
-        const entry = tripMap.get(key);
-        entry.routes.push(r);
-        if (!entry.dateRange && dateRange) entry.dateRange = dateRange;
+      const makeRow = (icon, label, subDate, subCount, onClick) => {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'w-full text-left px-2.5 py-2 rounded-xl flex items-center justify-between gap-2 cursor-pointer transition-all hover:opacity-95';
+        b.style.background = 'var(--input-bg)';
+        b.style.color = 'var(--text-main)';
+        const dateHtml = subDate ? `<div class="text-[10px] opacity-65 truncate mt-0.5">${subDate}</div>` : '';
+        b.innerHTML = `<div class="min-w-0 flex-1"><div class="text-xs font-medium truncate">${icon} ${label}</div>${dateHtml}</div><span class="text-[10px] opacity-75 shrink-0" style="color: var(--accent);">${subCount}</span>`;
+        b.onclick = onClick;
+        return b;
+      };
+
+      const legUnit = state.lang === 'zh' ? '段' : (state.lang === 'de' ? 'Etappen' : 'legs');
+      for (const tr of tripEntries) {
+        const dStr = formatTripDateRange(tr.tripStart, tr.tripEnd);
+        list.appendChild(makeRow('✦', tr.name, dStr ? `📅 ${dStr}` : '', `${tr.routes.length}${legUnit}`, () => {
+          launchReplayWithRoutes(tr.routes, realmCities, tr.name, tr.tripOrigin, tr.tripFirstNext);
+        }));
       }
-
-      const entries = [...tripMap.values()];
-      const initialEntry = entries.length ? entries[0] : null;
-      replayPickerState = {
-        activeKey: initialEntry ? initialEntry.key : '__ALL__',
-        tripName: initialEntry ? initialEntry.label : '',
-        routes: initialEntry ? initialEntry.routes : rawRoutes,
-        realmCities,
-        startCityId: '',
-        reversed: false
-      };
-
-      const renderTripChoices = () => {
-        list.innerHTML = '';
-        if (!entries.length) {
-          list.classList.add('hidden');
-          return;
-        }
-        list.classList.remove('hidden');
-        const legUnit = state.lang === 'zh' ? '段' : (state.lang === 'de' ? 'Etappen' : 'legs');
-        const makeRow = (key, icon, label, subDate, subCount, targetRoutes, targetTripName) => {
-          const active = replayPickerState.activeKey === key;
-          const b = document.createElement('button');
-          b.type = 'button';
-          b.className = 'w-full text-left px-2.5 py-1.5 rounded-xl flex items-center justify-between gap-2 cursor-pointer border transition-all';
-          b.style.background = active ? 'var(--accent-soft)' : 'var(--input-bg)';
-          b.style.borderColor = active ? 'var(--accent)' : 'transparent';
-          b.style.color = 'var(--text-main)';
-          const dateHtml = subDate ? `<div class="text-[10px] opacity-65 truncate mt-0.5">${subDate}</div>` : '';
-          b.innerHTML = `<div class="min-w-0 flex-1"><div class="text-xs font-medium truncate">${icon} ${label}</div>${dateHtml}</div><span class="text-[10px] opacity-75 shrink-0" style="color: var(--accent);">${subCount}</span>`;
-          b.onclick = () => {
-            replayPickerState.activeKey = key;
-            replayPickerState.tripName = targetTripName;
-            replayPickerState.routes = targetRoutes;
-            replayPickerState.startCityId = '';
-            replayPickerState.reversed = false;
-            renderTripChoices();
-            syncReplayStartDropdown();
-            playChime('soft');
-          };
-          return b;
-        };
-        for (const entry of entries) {
-          const subDate = entry.dateRange && entry.dateRange !== entry.label ? `📅 ${entry.dateRange}` : '';
-          list.appendChild(makeRow(entry.key, '✦', entry.label, subDate, `${entry.routes.length}${legUnit}`, entry.routes, entry.label));
-        }
-        const allLabel = state.lang === 'zh' ? '全部旅程' : (state.lang === 'de' ? 'Alle Routen' : 'All routes');
-        list.appendChild(makeRow('__ALL__', '🌍', allLabel, '', `${rawRoutes.length}${legUnit}`, rawRoutes, ''));
-      };
-
-      renderTripChoices();
-      syncReplayStartDropdown();
+      const allLabel = state.lang === 'zh' ? '播放全部旅程' : (state.lang === 'de' ? 'Alle Routen abspielen' : 'Replay all routes');
+      list.appendChild(makeRow('🌍', allLabel, '', `${rawRoutes.length}${legUnit}`, () => launchReplayWithRoutes(rawRoutes, realmCities, '')));
       picker.classList.remove('hidden');
       playChime('soft');
     }
@@ -6344,7 +6489,18 @@
         showToast(state.lang === 'zh' ? '请先在两座城市之间连线，再重温旅途' : (state.lang === 'de' ? 'Verbinde zuerst zwei Städte für die Reisevorschau' : 'Connect at least two cities to replay your journey'));
         return;
       }
-      openReplayPicker(rawRoutes, realmCities);
+      const tripEntries = getRealmTripCatalog(state.activeRealm)
+        .map(tr => ({ ...tr, routes: tr.routes.filter(r => cityIds.has(r.from) && cityIds.has(r.to)) }))
+        .filter(tr => tr.routes.length > 0);
+      const hasUngrouped = rawRoutes.some(r => !(r.trip || '').trim());
+      if (tripEntries.length === 0) {
+        launchReplayWithRoutes(rawRoutes, realmCities, '');
+      } else if (tripEntries.length === 1 && !hasUngrouped) {
+        const only = tripEntries[0];
+        launchReplayWithRoutes(only.routes, realmCities, only.name, only.tripOrigin, only.tripFirstNext);
+      } else {
+        openReplayPicker(rawRoutes, realmCities, tripEntries);
+      }
     }
 
     function stopReplay() {
@@ -6370,24 +6526,6 @@
     document.getElementById('btn-replay').addEventListener('click', startReplay);
     document.getElementById('btn-replay-hud-stop')?.addEventListener('click', () => { stopReplay(); playChime('soft'); });
     document.getElementById('btn-close-replay-picker')?.addEventListener('click', () => { hideReplayPicker(); playChime('soft'); });
-    document.getElementById('replay-start-select')?.addEventListener('change', (e) => {
-      if (!replayPickerState) return;
-      replayPickerState.startCityId = e.target.value;
-      replayPickerState.reversed = false;
-      refreshReplayPickerPreview();
-      playChime('soft');
-    });
-    document.getElementById('btn-replay-reverse')?.addEventListener('click', () => {
-      if (!replayPickerState) return;
-      replayPickerState.reversed = !replayPickerState.reversed;
-      refreshReplayPickerPreview();
-      playChime('soft');
-    });
-    document.getElementById('btn-replay-go')?.addEventListener('click', () => {
-      if (!replayPickerState) return;
-      const { routes, realmCities, tripName, startCityId, reversed } = replayPickerState;
-      launchReplayWithRoutes(routes, realmCities, tripName, startCityId, reversed);
-    });
     document.getElementById('btn-fog').addEventListener('click', () => { state.fogEnabled = !state.fogEnabled; document.getElementById('btn-fog').classList.toggle('atlas-btn-active', state.fogEnabled); playChime('soft'); });
     document.getElementById('btn-towns').addEventListener('click', () => {
       state.showSmallTowns = !state.showSmallTowns;
@@ -6774,19 +6912,6 @@
       if (!r) return;
       const v = document.getElementById('route-pop-duration').value.trim();
       if (v) r.duration = v; else delete r.duration;
-      const tripVal = (document.getElementById('route-pop-trip')?.value || '').trim();
-      if (tripVal) r.trip = tripVal; else delete r.trip;
-      const sVal = document.getElementById('route-pop-trip-start')?.value || '';
-      const eVal = document.getElementById('route-pop-trip-end')?.value || '';
-      applyTripDatesToRoute(r, sVal, eVal);
-      if (tripVal && (r.tripStart || r.tripEnd)) {
-        for (const other of state.myRoutes) {
-          if (other.id !== r.id && other.realm === r.realm && (other.trip || '').trim() === tripVal && !other.tripStart && !other.tripEnd) {
-            applyTripDatesToRoute(other, r.tripStart, r.tripEnd);
-          }
-        }
-      }
-      refreshTripSuggestions();
       saveState(); playChime('click');
       if (state.selectedCityId) renderCityDrawer(state.selectedCityId);
       showToast(t('toastRouteTimeUpdated'));
@@ -6794,16 +6919,59 @@
     }
     document.getElementById('route-pop-duration-save').addEventListener('click', saveRoutePopDuration);
     document.getElementById('route-pop-duration').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); saveRoutePopDuration(); } });
-    document.getElementById('route-pop-trip')?.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); saveRoutePopDuration(); } });
-    document.getElementById('route-pop-trip')?.addEventListener('change', (e) => {
-      const found = findTripDatesByName(e.target.value);
-      const sEl = document.getElementById('route-pop-trip-start');
-      const eEl = document.getElementById('route-pop-trip-end');
-      if (found && sEl && eEl && !sEl.value && !eEl.value) {
-        sEl.value = found.tripStart;
-        eEl.value = found.tripEnd;
+
+    document.getElementById('route-pop-trip-select')?.addEventListener('change', (e) => {
+      if (!state.selectedRouteId || isVisitingFriend()) return;
+      const r = state.myRoutes.find(x => x.id === state.selectedRouteId);
+      if (!r) return;
+      const val = e.target.value;
+      if (val === '__NEW__') {
+        openTripEditor(r, { isNew: true });
+        return;
       }
+      closeTripEditor();
+      if (!val) {
+        delete r.trip; delete r.tripStart; delete r.tripEnd; delete r.tripOrigin; delete r.tripFirstNext;
+      } else {
+        const meta = findTripDatesByName(val);
+        r.trip = val;
+        if (meta) {
+          applyTripDatesToRoute(r, meta.tripStart, meta.tripEnd);
+          if (meta.tripOrigin) r.tripOrigin = meta.tripOrigin; else delete r.tripOrigin;
+          if (meta.tripFirstNext) r.tripFirstNext = meta.tripFirstNext; else delete r.tripFirstNext;
+        }
+      }
+      saveState();
+      populateRoutePopTripSelect(r);
+      if (state.selectedCityId) renderCityDrawer(state.selectedCityId);
+      playChime('soft');
     });
+
+    document.getElementById('route-pop-trip-edit')?.addEventListener('click', () => {
+      if (!state.selectedRouteId || isVisitingFriend()) return;
+      const r = state.myRoutes.find(x => x.id === state.selectedRouteId);
+      if (!r || !(r.trip || '').trim()) return;
+      const box = document.getElementById('trip-editor-box');
+      if (box && !box.classList.contains('hidden')) { closeTripEditor(); return; }
+      openTripEditor(r, { isNew: false });
+      playChime('soft');
+    });
+
+    document.getElementById('trip-ed-origin')?.addEventListener('change', () => {
+      refreshTripEditorLoopUI();
+      playChime('soft');
+    });
+    document.getElementById('trip-ed-name')?.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') { e.preventDefault(); commitTripEditor(); }
+    });
+    document.getElementById('btn-trip-ed-cancel')?.addEventListener('click', () => {
+      const r = state.myRoutes.find(x => x.id === state.selectedRouteId);
+      closeTripEditor();
+      if (r) populateRoutePopTripSelect(r);
+      playChime('soft');
+    });
+    document.getElementById('btn-trip-ed-save')?.addEventListener('click', commitTripEditor);
+
     document.getElementById('route-pop-add-trip')?.addEventListener('click', () => {
       if (!state.selectedRouteId || isVisitingFriend()) return;
       const cur = state.myRoutes.find(x => x.id === state.selectedRouteId);
@@ -6823,10 +6991,8 @@
       const px = parseFloat(pop.style.left) || W / 2;
       const py = parseFloat(pop.style.top) || H / 2;
       showRoutePopover(nr, px, py, false);
-      const tripEl = document.getElementById('route-pop-trip');
-      if (tripEl) { tripEl.value = ''; setTimeout(() => tripEl.focus(), 40); }
+      openTripEditor(nr, { isNew: true });
       playChime('unlock');
-      showToast(state.lang === 'zh' ? '✦ 已新建一趟行程，输入旅程名或日期即可区分' : (state.lang === 'de' ? '✦ Neue Reise angelegt – Namen oder Datum eingeben' : '✦ Added new trip leg — enter a trip name or dates'));
     });
     document.getElementById('route-pop-delete').addEventListener('click', () => {
       if (!state.selectedRouteId || isVisitingFriend()) return;
