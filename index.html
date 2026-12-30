@@ -3793,18 +3793,12 @@
 
       ctx.save();
       ctx.translate(pt.x, pt.y);
-      ctx.beginPath();
-      ctx.arc(0, 0, 28, 0, Math.PI * 2);
-      ctx.fillStyle = isNight ? 'rgba(11, 18, 36, 0.94)' : 'rgba(250, 243, 226, 0.96)';
-      ctx.fill();
-      ctx.lineWidth = 2.8;
-      ctx.strokeStyle = modeColor;
-      ctx.stroke();
-
       if (primaryMode === 'plane') {
         ctx.rotate(heading + Math.PI / 4);
       }
-      ctx.font = '29px "Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif';
+      ctx.shadowColor = modeColor;
+      ctx.shadowBlur = isNight ? 16 : 10;
+      ctx.font = '32px "Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       ctx.fillText(modeInfo.icon, 0, 2);
