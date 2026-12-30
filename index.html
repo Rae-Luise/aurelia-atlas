@@ -1713,6 +1713,37 @@
 
     let cloudSyncTimer = null;
     let suppressCloudSync = false;
+    let cloudSyncDirty = false;
+    let cachedAccessToken = null;
+
+    if (sb && sb.auth && typeof sb.auth.onAuthStateChange === 'function') {
+      sb.auth.onAuthStateChange((_event, session) => {
+        cachedAccessToken = session?.access_token || null;
+      });
+    }
+
+    function readUserBackup(uid) {
+      if (!uid) return null;
+      try {
+        const raw = localStorage.getItem('aurelia_atlas_backup_' + uid);
+        if (!raw) return null;
+        const p = JSON.parse(raw);
+        if (Array.isArray(p.myRealms) || Array.isArray(p.myCities) || Array.isArray(p.myRoutes)) return p;
+      } catch {}
+      return null;
+    }
+
+    function writeUserBackup(uid) {
+      if (!uid || String(uid).startsWith('u_')) return;
+      try {
+        localStorage.setItem('aurelia_atlas_backup_' + uid, JSON.stringify({
+          myRealms: state.myRealms || [],
+          myCities: state.myCities || [],
+          myRoutes: state.myRoutes || [],
+          updatedAt: Date.now()
+        }));
+      } catch {}
+    }
 
     function saveState() {
       try {
@@ -1729,21 +1760,55 @@
           theme: state.theme,
           themeManual: state.themeManual,
         }));
+        if (state.user && state.user.id && !state.user.id.startsWith('u_')) {
+          writeUserBackup(state.user.id);
+        }
       } catch {}
-      if (!suppressCloudSync) scheduleCloudSync();
+      if (!suppressCloudSync) {
+        cloudSyncDirty = true;
+        scheduleCloudSync();
+      }
     }
 
     function scheduleCloudSync() {
       if (!sb || !state.user || !state.user.id || state.user.id.startsWith('u_')) return;
       if (cloudSyncTimer) clearTimeout(cloudSyncTimer);
-      cloudSyncTimer = setTimeout(() => { syncToCloudNow(); }, 600);
+      cloudSyncTimer = setTimeout(() => { cloudSyncTimer = null; syncToCloudNow(); }, 250);
+    }
+
+    function flushAtlasKeepalive() {
+      if (!CLOUD_CONFIG.url || !CLOUD_CONFIG.anonKey || !cachedAccessToken) return;
+      if (!state.user || !state.user.id || state.user.id.startsWith('u_')) return;
+      try {
+        fetch(`${CLOUD_CONFIG.url}/rest/v1/user_atlases?on_conflict=user_id`, {
+          method: 'POST',
+          keepalive: true,
+          headers: {
+            apikey: CLOUD_CONFIG.anonKey,
+            Authorization: `Bearer ${cachedAccessToken}`,
+            'Content-Type': 'application/json',
+            Prefer: 'resolution=merge-duplicates'
+          },
+          body: JSON.stringify({
+            user_id: state.user.id,
+            active_realms: state.myRealms || [],
+            cities: state.myCities || [],
+            routes: state.myRoutes || [],
+            updated_at: new Date().toISOString()
+          })
+        }).catch(() => {});
+      } catch {}
     }
 
     let lastCloudError = '';
     async function syncToCloudNow() {
-      if (!sb || !state.user || !state.user.id || state.user.id.startsWith('u_')) return;
+      if (!sb || !state.user || !state.user.id || state.user.id.startsWith('u_')) return false;
       const uid = state.user.id;
+      if (!state.user.inviteCode) {
+        state.user.inviteCode = 'ATLAS-' + Math.random().toString(36).slice(2, 6).toUpperCase();
+      }
       const firstCh = Array.from(state.user.name || '✦')[0].toUpperCase();
+      let profileErr = null;
       try {
         const { error: pErr } = await sb.from('profiles').upsert({
           id: uid,
@@ -1755,8 +1820,9 @@
           onboarding_completed: !!state.onboardingDone,
           updated_at: new Date().toISOString()
         }, { onConflict: 'id' });
-        if (pErr) throw pErr;
+        if (pErr) profileErr = pErr;
 
+        // Always attempt to save travel footprints even if profile metadata update had a warning
         const { error: aErr } = await sb.from('user_atlases').upsert({
           user_id: uid,
           active_realms: state.myRealms || [],
@@ -1766,9 +1832,13 @@
         }, { onConflict: 'user_id' });
         if (aErr) throw aErr;
 
+        cloudSyncDirty = false;
+        writeUserBackup(uid);
+        if (profileErr) console.warn('Profile sync warning (footprints saved):', profileErr);
         lastCloudError = '';
         const badge = document.getElementById('profile-sync-badge');
         if (badge) badge.textContent = `${t('syncModeCloud')} · ${new Date().toTimeString().slice(0, 5)}`;
+        return true;
       } catch (err) {
         const msg = err?.message || err?.code || 'DB error';
         console.error('Cloud sync failed:', err);
@@ -1778,19 +1848,21 @@
         }
         const badge = document.getElementById('profile-sync-badge');
         if (badge) badge.textContent = `⚠️ ${msg}`;
+        return false;
       }
     }
 
     document.addEventListener('visibilitychange', () => {
-      if (document.visibilityState === 'hidden' && cloudSyncTimer) {
-        clearTimeout(cloudSyncTimer); cloudSyncTimer = null;
+      if (document.visibilityState === 'hidden' && (cloudSyncTimer || cloudSyncDirty)) {
+        if (cloudSyncTimer) { clearTimeout(cloudSyncTimer); cloudSyncTimer = null; }
+        flushAtlasKeepalive();
         syncToCloudNow();
       }
     });
     window.addEventListener('pagehide', () => {
-      if (cloudSyncTimer) {
-        clearTimeout(cloudSyncTimer); cloudSyncTimer = null;
-        syncToCloudNow();
+      if (cloudSyncTimer || cloudSyncDirty) {
+        if (cloudSyncTimer) { clearTimeout(cloudSyncTimer); cloudSyncTimer = null; }
+        flushAtlasKeepalive();
       }
     });
 
@@ -1866,6 +1938,20 @@
       const uid = authUser.id;
       const email = authUser.email || '';
       const meta = authUser.user_metadata || {};
+      try {
+        const { data: sData } = await sb.auth.getSession();
+        if (sData?.session?.access_token) cachedAccessToken = sData.session.access_token;
+      } catch {}
+
+      // Snapshot any local unsaved footprints (e.g. from guest mode or before cloud sync succeeded)
+      const prevLocal = {
+        realms: Array.isArray(state.myRealms) ? [...state.myRealms] : [],
+        cities: Array.isArray(state.myCities) ? [...state.myCities] : [],
+        routes: Array.isArray(state.myRoutes) ? [...state.myRoutes] : []
+      };
+      const prevHasData = prevLocal.realms.length > 0 || prevLocal.cities.length > 0 || prevLocal.routes.length > 0;
+      const localBackup = readUserBackup(uid);
+      const backupHasData = !!(localBackup && ((localBackup.myRealms || []).length || (localBackup.myCities || []).length || (localBackup.myRoutes || []).length));
 
       let { data: prof, error: pSelErr } = await sb.from('profiles').select('*').eq('id', uid).maybeSingle();
       if (pSelErr) {
@@ -1903,39 +1989,81 @@
         showToast(t('cloudSyncError', { msg: aSelErr.message || aSelErr.code }));
       }
       if (!atlas && !aSelErr) {
+        const seedRealms = prevHasData ? prevLocal.realms : (backupHasData ? (localBackup.myRealms || []) : []);
+        const seedCities = prevHasData ? prevLocal.cities : (backupHasData ? (localBackup.myCities || []) : []);
+        const seedRoutes = prevHasData ? prevLocal.routes : (backupHasData ? (localBackup.myRoutes || []) : []);
         const { data: insertedAtlas, error: aInsErr } = await sb.from('user_atlases').upsert({
           user_id: uid,
-          active_realms: [],
-          cities: [],
-          routes: []
+          active_realms: seedRealms,
+          cities: seedCities,
+          routes: seedRoutes
         }, { onConflict: 'user_id' }).select('*').single();
         if (aInsErr) {
           console.error('Atlas insert failed:', aInsErr);
           showToast(t('cloudSyncError', { msg: aInsErr.message || aInsErr.code }));
         }
-        atlas = insertedAtlas || { active_realms: [], cities: [], routes: [] };
-      } else if (!atlas) {
-        atlas = { active_realms: [], cities: [], routes: [] };
+        atlas = insertedAtlas || { active_realms: seedRealms, cities: seedCities, routes: seedRoutes };
       }
 
+      let needMigrateToCloud = false;
       suppressCloudSync = true;
-      state.user = {
-        id: uid,
-        name: prof.display_name || email.split('@')[0],
-        email,
-        preferredLang: (prof.preferred_lang && I18N[prof.preferred_lang]) ? prof.preferred_lang : state.lang,
-        inviteCode: prof.invite_code
-      };
-      state.lang = state.user.preferredLang;
-      state.privacy = prof.privacy || 'friends';
-      state.onboardingDone = !!prof.onboarding_completed;
-      state.myRealms = Array.isArray(atlas.active_realms) ? atlas.active_realms : [];
-      state.myCities = Array.isArray(atlas.cities) ? atlas.cities : [];
-      state.myRoutes = Array.isArray(atlas.routes) ? atlas.routes : [];
-      state.visitingFriendId = null;
-      await loadCloudFriends(uid);
-      saveState();
-      suppressCloudSync = false;
+      try {
+        state.user = {
+          id: uid,
+          name: prof.display_name || email.split('@')[0],
+          email,
+          preferredLang: (prof.preferred_lang && I18N[prof.preferred_lang]) ? prof.preferred_lang : state.lang,
+          inviteCode: prof.invite_code || ('ATLAS-' + Math.random().toString(36).slice(2, 6).toUpperCase())
+        };
+        state.lang = state.user.preferredLang;
+        state.privacy = prof.privacy || 'friends';
+        state.onboardingDone = !!prof.onboarding_completed;
+
+        if (aSelErr) {
+          // Network/DB read failed: NEVER wipe existing local footprints with empty arrays!
+          if (!prevHasData && backupHasData) {
+            state.myRealms = localBackup.myRealms || [];
+            state.myCities = localBackup.myCities || [];
+            state.myRoutes = localBackup.myRoutes || [];
+          }
+        } else {
+          const cloudRealms = Array.isArray(atlas?.active_realms) ? atlas.active_realms : [];
+          const cloudCities = Array.isArray(atlas?.cities) ? atlas.cities : [];
+          const cloudRoutes = Array.isArray(atlas?.routes) ? atlas.routes : [];
+          const cloudHasData = cloudRealms.length > 0 || cloudCities.length > 0 || cloudRoutes.length > 0;
+          if (cloudHasData) {
+            state.myRealms = cloudRealms;
+            state.myCities = cloudCities;
+            state.myRoutes = cloudRoutes;
+          } else if (prevHasData) {
+            // Preserve local footprints (e.g. added before logging in) and upload to empty cloud row
+            state.myRealms = prevLocal.realms;
+            state.myCities = prevLocal.cities;
+            state.myRoutes = prevLocal.routes;
+            needMigrateToCloud = true;
+          } else if (backupHasData) {
+            // Recover from this account's local backup if cloud row is empty
+            state.myRealms = localBackup.myRealms || [];
+            state.myCities = localBackup.myCities || [];
+            state.myRoutes = localBackup.myRoutes || [];
+            needMigrateToCloud = true;
+          } else {
+            state.myRealms = [];
+            state.myCities = [];
+            state.myRoutes = [];
+          }
+        }
+
+        state.visitingFriendId = null;
+        await loadCloudFriends(uid);
+        saveState();
+      } finally {
+        suppressCloudSync = false;
+      }
+
+      if (needMigrateToCloud) {
+        await syncToCloudNow();
+      }
 
       applyLanguageUI();
       updateViewChrome();
@@ -5789,19 +5917,27 @@
     });
     document.getElementById('btn-auth-guest').addEventListener('click', () => enterAsGuest(true));
     document.getElementById('btn-auth-logout').addEventListener('click', async () => {
-      if (sb) { try { await sb.auth.signOut(); } catch {} }
+      if (cloudSyncTimer) { clearTimeout(cloudSyncTimer); cloudSyncTimer = null; }
+      if (sb && state.user && state.user.id && !state.user.id.startsWith('u_')) {
+        try { await syncToCloudNow(); } catch {}
+        try { await sb.auth.signOut(); } catch {}
+      }
+      cachedAccessToken = null;
       suppressCloudSync = true;
-      state.user = null;
-      state.visitingFriendId = null;
-      state.myRealms = [];
-      state.myCities = [];
-      state.myRoutes = [];
-      state.friends = [];
-      state.pendingRequests = [];
-      state.view = 'globe';
-      state.activeRealm = null;
-      saveState();
-      suppressCloudSync = false;
+      try {
+        state.user = null;
+        state.visitingFriendId = null;
+        state.myRealms = [];
+        state.myCities = [];
+        state.myRoutes = [];
+        state.friends = [];
+        state.pendingRequests = [];
+        state.view = 'globe';
+        state.activeRealm = null;
+        saveState();
+      } finally {
+        suppressCloudSync = false;
+      }
       applyLanguageUI(); updateViewChrome(); renderFriendsDrawer();
       document.getElementById('account-modal').classList.add('hidden');
       playChime('soft'); showToast(t('toastLoggedOut'));
