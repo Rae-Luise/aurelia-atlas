@@ -4917,33 +4917,92 @@
       };
     }
 
+    const EU_COUNTRY_CODES = 'at,be,bg,hr,cy,cz,dk,ee,fi,fr,de,gr,hu,ie,it,lv,lt,lu,mt,nl,pl,pt,ro,sk,si,es,se';
+
+    function getRealmCountryCodes(realmKey) {
+      if (!realmKey) return '';
+      if (realmKey === 'EU') return EU_COUNTRY_CODES;
+      if (realmKey === 'CN') return 'cn,hk,mo,tw';
+      if (/^[A-Z]{2}$/.test(realmKey)) return realmKey.toLowerCase();
+      return '';
+    }
+
+    function normalizeCityNameKey(str) {
+      let s = String(str || '').trim().toLowerCase().replace(/\s+/g, ' ');
+      const stripped = s.replace(/(特别行政区|自治州|自治县|自治区|市辖区|地区|林区|[市县区镇盟])$/u, '');
+      if (stripped.length >= 2) s = stripped;
+      return s;
+    }
+
+    function getCityDisplayLabel(item) {
+      return (item.names && (item.names[state.lang] || item.names.en || item.names.zh)) || item.name || '';
+    }
+
+    function isSameCityCandidate(a, b, realmKey) {
+      const cosLat = Math.cos(((a.lat + b.lat) * 0.5) * Math.PI / 180);
+      const dist = Math.hypot((a.lon - b.lon) * cosLat, a.lat - b.lat);
+      if (dist < 0.12) return true;
+      const aZh = normalizeCityNameKey(a.names?.zh || a.names?.en || '');
+      const bZh = normalizeCityNameKey(b.names?.zh || b.names?.en || '');
+      const aEn = normalizeCityNameKey(a.names?.en || '');
+      const bEn = normalizeCityNameKey(b.names?.en || '');
+      const sameName = (aZh && bZh && aZh === bZh) || (aEn && bEn && aEn === bEn);
+      if (!sameName) return false;
+      const aReg = a.regionId || getCuratedCityRegion(realmKey, a).id;
+      const bReg = b.regionId || getCuratedCityRegion(realmKey, b).id;
+      return aReg === bReg || dist < 0.50;
+    }
+
+    function dedupeCityItems(items, realmKey, existingRefs = []) {
+      const kept = [];
+      for (const item of items) {
+        if (existingRefs.some(ref => isSameCityCandidate(ref, item, realmKey))) continue;
+        if (kept.some(ref => isSameCityCandidate(ref, item, realmKey))) continue;
+        kept.push(item);
+      }
+      return kept;
+    }
+
     let geocodeTimer = null;
 
-    function createBatchCityChip(item, existingIds) {
+    function createBatchCityChip(item, existingIds, opts = {}) {
       const already = existingIds.has(item.id), isSel = batchSelectedOrder.includes(item.id);
       const chip = document.createElement('button');
       chip.className = 'text-xs px-3 py-1.5 rounded-full border transition-all flex items-center gap-1';
-      const label = item.names[state.lang] || item.names.en || item.names.zh;
+      const label = getCityDisplayLabel(item);
+      const hint = opts.regionHint && opts.regionHint !== label ? opts.regionHint : '';
+      const setChipLabel = (prefix = '') => {
+        chip.textContent = '';
+        const mainSpan = document.createElement('span');
+        mainSpan.textContent = `${prefix}${label}`;
+        chip.appendChild(mainSpan);
+        if (hint) {
+          const subSpan = document.createElement('span');
+          subSpan.className = 'text-[10px] opacity-65';
+          subSpan.textContent = `· ${hint}`;
+          chip.appendChild(subSpan);
+        }
+      };
       if (already) {
         chip.style.borderColor = 'var(--panel-border)';
         chip.style.background = 'var(--input-bg)';
         chip.style.color = 'var(--text-sub)';
         chip.style.opacity = '0.48';
         chip.disabled = true;
-        chip.textContent = `✦ ${label}`;
+        setChipLabel('✦ ');
       } else if (isSel) {
         chip.classList.add('cursor-pointer');
         chip.style.borderColor = 'var(--accent)';
         chip.style.background = 'var(--accent)';
         chip.style.color = '#16110a';
         chip.style.fontWeight = '700';
-        chip.textContent = `✓ ${label}`;
+        setChipLabel('✓ ');
       } else {
         chip.classList.add('cursor-pointer', 'hover:opacity-90');
         chip.style.borderColor = 'var(--panel-border)';
         chip.style.background = 'var(--input-bg)';
         chip.style.color = 'var(--text-main)';
-        chip.textContent = label;
+        setChipLabel('');
       }
       if (!already) {
         chip.onclick = () => {
@@ -4983,16 +5042,19 @@
       box.innerHTML = '';
       if (scopeBar) scopeBar.innerHTML = '';
 
-      const q = query.trim().toLowerCase();
+      const rawQ = query.trim();
+      const q = rawQ.toLowerCase();
+      const qNorm = normalizeCityNameKey(rawQ);
       const existingIds = new Set(state.myCities.map(c => c.id));
-      const pool = getRealmCityCatalog(state.activeRealm);
-      emptyHint.classList.toggle('hidden', pool.length > 0);
-      if (!pool.length) return;
+      const realmKey = state.activeRealm;
+      const pool = getRealmCityCatalog(realmKey);
+      emptyHint.classList.toggle('hidden', pool.length > 0 || !!q);
+      if (!pool.length && !q) return;
 
       // Build ordered real province/state groups strictly inside the active realm
       const groupMap = new Map();
       for (const item of pool) {
-        const rInfo = getCuratedCityRegion(state.activeRealm, item);
+        const rInfo = getCuratedCityRegion(realmKey, item);
         if (!groupMap.has(rInfo.id)) groupMap.set(rInfo.id, { id: rInfo.id, name: rInfo.name, items: [] });
         groupMap.get(rInfo.id).items.push(item);
       }
@@ -5040,47 +5102,19 @@
               c.names.zh.toLowerCase().includes(q) ||
               c.names.en.toLowerCase().includes(q) ||
               c.names.de.toLowerCase().includes(q) ||
+              (qNorm.length >= 2 && (normalizeCityNameKey(c.names.zh).includes(qNorm) || normalizeCityNameKey(c.names.en).includes(qNorm))) ||
               g.name.toLowerCase().includes(q)
             )
           })).filter(g => g.items.length > 0)
         : (batchScopeRegionId === 'ALL' ? groups : groups.filter(g => g.id === batchScopeRegionId));
 
-      if (q && !activeGroups.length) {
-        // Also check already-fetched geoSearchCatalog hits for this query
-        const cachedGeo = [...geoSearchCatalog.values()].filter(c =>
-          c.realm === state.activeRealm &&
-          (c.names.zh.toLowerCase().includes(q) || c.names.en.toLowerCase().includes(q) || c.names.de.toLowerCase().includes(q))
-        );
-        if (cachedGeo.length) {
-          const row = document.createElement('div');
-          row.className = 'flex flex-wrap gap-2';
-          for (const item of cachedGeo) row.appendChild(createBatchCityChip(item, existingIds));
-          box.appendChild(row);
-          return;
-        }
-        box.innerHTML = `<p class="text-xs text-center py-4 opacity-60">${t('verifySearching')}</p>`;
-        geocodeTimer = setTimeout(async () => {
-          try {
-            const hits = await searchVerifiedCitiesOnline(query.trim(), state.activeRealm);
-            if (document.getElementById('batch-search').value.trim().toLowerCase() !== q) return;
-            if (hits.length) {
-              box.innerHTML = '';
-              const row = document.createElement('div');
-              row.className = 'flex flex-wrap gap-2';
-              for (const item of hits.slice(0, 8)) {
-                geoSearchCatalog.set(item.id, item);
-                row.appendChild(createBatchCityChip(item, existingIds));
-              }
-              box.appendChild(row);
-            } else {
-              renderBatchNotFoundBox(box, query.trim());
-            }
-          } catch {
-            renderBatchNotFoundBox(box, query.trim());
-          }
-        }, 280);
-        return;
-      }
+      const localShownItems = activeGroups.flatMap(g => g.items);
+      const hasExactLocalCity = !!q && localShownItems.some(c => {
+        const z = normalizeCityNameKey(c.names.zh);
+        const e = normalizeCityNameKey(c.names.en);
+        const d = normalizeCityNameKey(c.names.de);
+        return z === qNorm || e === qNorm || d === qNorm;
+      });
 
       const isSingleGroupView = activeGroups.length === 1;
       const maxPerGroup = (isSingleGroupView || q) ? 120 : 8;
@@ -5118,6 +5152,91 @@
         sec.appendChild(row);
         box.appendChild(sec);
       }
+
+      // Online city search: run whenever user searches and doesn't already have an exact local city hit
+      const shouldSearchOnline = !!q && !hasExactLocalCity && (rawQ.length >= 2 || (/[\u4e00-\u9fff]/.test(rawQ) && !localShownItems.length));
+      if (!shouldSearchOnline) return;
+
+      const preferRegId = batchScopeRegionId !== 'ALL' ? batchScopeRegionId : focusRegId;
+      const sortByFocusRegion = (arr) => {
+        if (!preferRegId) return arr;
+        return [...arr].sort((a, b) => {
+          const aMatch = (a.regionId || getCuratedCityRegion(realmKey, a).id) === preferRegId ? 0 : 1;
+          const bMatch = (b.regionId || getCuratedCityRegion(realmKey, b).id) === preferRegId ? 0 : 1;
+          return aMatch - bMatch;
+        });
+      };
+
+      const renderOnlineChips = (container, items) => {
+        container.innerHTML = '';
+        const unique = dedupeCityItems(sortByFocusRegion(items), realmKey, localShownItems).slice(0, 8);
+        if (!unique.length) return 0;
+        if (localShownItems.length) {
+          const head = document.createElement('div');
+          head.className = 'text-[11px] font-medium pt-1.5';
+          head.style.color = 'var(--text-sub)';
+          head.textContent = state.lang === 'zh' ? '更多匹配城市' : (state.lang === 'de' ? 'Weitere Städte' : 'More matching cities');
+          container.appendChild(head);
+        }
+        const row = document.createElement('div');
+        row.className = 'flex flex-wrap gap-2';
+        for (const item of unique) {
+          const regName = item.regionName || getCuratedCityRegion(realmKey, item).name;
+          row.appendChild(createBatchCityChip(item, existingIds, { regionHint: regName }));
+        }
+        container.appendChild(row);
+        return unique.length;
+      };
+
+      const cachedGeoRaw = [...geoSearchCatalog.values()].filter(c =>
+        c.realm === realmKey && (
+          c.names.zh.toLowerCase().includes(q) ||
+          c.names.en.toLowerCase().includes(q) ||
+          c.names.de.toLowerCase().includes(q) ||
+          (qNorm.length >= 2 && (normalizeCityNameKey(c.names.zh).includes(qNorm) || normalizeCityNameKey(c.names.en).includes(qNorm)))
+        )
+      );
+      const cachedGeo = dedupeCityItems(cachedGeoRaw, realmKey, localShownItems);
+      const hasExactCached = cachedGeo.some(c =>
+        normalizeCityNameKey(c.names.zh) === qNorm || normalizeCityNameKey(c.names.en) === qNorm
+      );
+
+      const onlineSec = document.createElement('div');
+      onlineSec.className = 'space-y-1.5';
+      box.appendChild(onlineSec);
+
+      if (hasExactCached) {
+        renderOnlineChips(onlineSec, cachedGeo);
+        return;
+      }
+
+      if (cachedGeo.length) {
+        renderOnlineChips(onlineSec, cachedGeo);
+      } else {
+        onlineSec.innerHTML = `<p class="text-xs text-center py-3 opacity-60">${t('verifySearching')}</p>`;
+      }
+
+      geocodeTimer = setTimeout(async () => {
+        try {
+          const hits = await searchVerifiedCitiesOnline(rawQ, realmKey);
+          if (document.getElementById('batch-search').value.trim().toLowerCase() !== q) return;
+          for (const item of hits) geoSearchCatalog.set(item.id, item);
+          const merged = dedupeCityItems([...hits, ...cachedGeo], realmKey, localShownItems);
+          if (merged.length) {
+            renderOnlineChips(onlineSec, merged);
+          } else if (!localShownItems.length) {
+            renderBatchNotFoundBox(box, rawQ);
+          } else {
+            onlineSec.remove();
+          }
+        } catch {
+          if (!localShownItems.length && !cachedGeo.length) {
+            renderBatchNotFoundBox(box, rawQ);
+          } else if (!cachedGeo.length) {
+            onlineSec.remove();
+          }
+        }
+      }, 320);
     }
 
     function showPinDropInline({ regionLabel, lat, lon, cityName = '', isSmall = false }) {
@@ -5146,66 +5265,93 @@
     }
 
     const VALID_NOMINATIM_ADDR = new Set(['city', 'town', 'village', 'municipality', 'county', 'district', 'suburb', 'borough', 'island', 'region', 'state_district', 'hamlet']);
+    const NOMINATIM_TYPE_RANK = { city: 0, municipality: 1, town: 2, county: 3, district: 4, state_district: 5, borough: 6, island: 7, village: 8, suburb: 9, hamlet: 10, region: 11 };
+
     async function searchVerifiedCitiesOnline(queryText, realmKey) {
       const langCode = state.lang === 'zh' ? 'zh' : (state.lang === 'de' ? 'de' : 'en');
-      const results = [];
-      const addUnique = (item) => {
-        if (results.some(x => Math.hypot(x.lat - item.lat, x.lon - item.lon) < 0.16 && x.names.zh === item.names.zh)) return;
-        if (results.some(x => Math.hypot(x.lat - item.lat, x.lon - item.lon) < 0.08)) return;
-        results.push(item);
-      };
+      const qNorm = normalizeCityNameKey(queryText);
+      const isCJK = /[\u4e00-\u9fff]/.test(queryText);
+      const countryCodes = getRealmCountryCodes(realmKey);
+      const rawResults = [];
 
-      // Engine 1: Open-Meteo Geocoding (fast for major global cities)
-      try {
-        const res = await fetch(`https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(queryText)}&count=10&language=${langCode}&format=json`);
-        if (res.ok) {
+      const runOpenMeteo = async () => {
+        try {
+          const ccParam = (/^[A-Z]{2}$/.test(realmKey) && realmKey !== 'CN' && realmKey !== 'EU') ? `&countryCode=${realmKey}` : '';
+          const res = await fetch(`https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(queryText)}&count=20&language=${langCode}&format=json${ccParam}`);
+          if (!res.ok) return;
           const data = await res.json();
           for (const r of (data.results || [])) {
-            if (!findRegionAt(realmKey, r.longitude, r.latitude)) continue;
-            addUnique({
+            const reg = findNearestRegionForCity(realmKey, r.longitude, r.latitude);
+            if (!reg) continue;
+            const regName = getRegionDisplayName(reg);
+            rawResults.push({
               id: `geo_${realmKey}_${Math.round(r.latitude * 100)}_${Math.round(r.longitude * 100)}`,
               realm: realmKey,
+              regionId: reg.id,
+              regionName: regName,
               names: { zh: r.name, en: r.name, de: r.name },
-              country: r.admin1 || r.country || getRealmDisplayName(realmKey),
+              country: regName || r.admin1 || r.country || getRealmDisplayName(realmKey),
               code: (r.country_code || realmKey).slice(0, 2).toUpperCase(),
               lat: r.latitude,
               lon: r.longitude,
-              isSmall: (r.population || 0) > 0 && r.population < 120000
+              isSmall: (r.population || 0) > 0 && r.population < 120000,
+              _rank: (normalizeCityNameKey(r.name) === qNorm ? 0 : 10) + ((r.population || 0) > 50000 ? 0 : 3)
             });
           }
-        }
-      } catch {}
+        } catch {}
+      };
 
-      // Engine 2: OpenStreetMap Nominatim (complete Chinese prefecture/county cities & worldwide towns)
-      if (!results.length) {
-        const res = await fetch(`https://nominatim.openstreetmap.org/search?q=${encodeURIComponent(queryText)}&format=jsonv2&addressdetails=1&limit=10&accept-language=${langCode}`);
-        if (!res.ok) throw new Error('network');
-        const rows = await res.json();
-        // Prefer place/city over boundary/administrative
-        const filtered = (rows || []).filter(r => {
-          const isPlace = r.category === 'place' || (r.category === 'boundary' && r.type === 'administrative') || VALID_NOMINATIM_ADDR.has(r.addresstype);
-          if (!isPlace) return false;
-          const lat = parseFloat(r.lat), lon = parseFloat(r.lon);
-          return !isNaN(lat) && !isNaN(lon) && !!findRegionAt(realmKey, lon, lat);
-        });
-        filtered.sort((a, b) => (a.category === 'place' ? 0 : 1) - (b.category === 'place' ? 0 : 1));
-        for (const r of filtered) {
-          const lat = parseFloat(r.lat), lon = parseFloat(r.lon);
-          const cleanName = (r.name || queryText).trim();
-          const addr = r.address || {};
-          addUnique({
-            id: `geo_${realmKey}_${Math.round(lat * 100)}_${Math.round(lon * 100)}`,
-            realm: realmKey,
-            names: { zh: cleanName, en: cleanName, de: cleanName },
-            country: addr.state || addr.province || addr.country || getRealmDisplayName(realmKey),
-            code: (addr.country_code || realmKey).slice(0, 2).toUpperCase(),
-            lat,
-            lon,
-            isSmall: ['town', 'village', 'hamlet', 'suburb'].includes(r.addresstype)
+      const runNominatim = async () => {
+        try {
+          const ccParam = countryCodes ? `&countrycodes=${countryCodes}` : '';
+          const res = await fetch(`https://nominatim.openstreetmap.org/search?q=${encodeURIComponent(queryText)}&format=jsonv2&addressdetails=1&limit=15&accept-language=${langCode}${ccParam}`);
+          if (!res.ok) return;
+          const rows = await res.json();
+          const filtered = (rows || []).filter(r => {
+            const isPlace = r.category === 'place' || (r.category === 'boundary' && r.type === 'administrative') || VALID_NOMINATIM_ADDR.has(r.addresstype);
+            if (!isPlace) return false;
+            const lat = parseFloat(r.lat), lon = parseFloat(r.lon);
+            return !isNaN(lat) && !isNaN(lon) && !!findNearestRegionForCity(realmKey, lon, lat);
           });
-        }
+          for (const r of filtered) {
+            const lat = parseFloat(r.lat), lon = parseFloat(r.lon);
+            const reg = findNearestRegionForCity(realmKey, lon, lat);
+            if (!reg) continue;
+            const regName = getRegionDisplayName(reg);
+            const cleanName = (r.name || queryText).trim();
+            const addr = r.address || {};
+            const typeRank = NOMINATIM_TYPE_RANK[r.addresstype] ?? 12;
+            const exactBonus = normalizeCityNameKey(cleanName) === qNorm ? 0 : 10;
+            const catPenalty = r.category === 'place' ? 0 : 2;
+            rawResults.push({
+              id: `geo_${realmKey}_${Math.round(lat * 100)}_${Math.round(lon * 100)}`,
+              realm: realmKey,
+              regionId: reg.id,
+              regionName: regName,
+              names: { zh: cleanName, en: cleanName, de: cleanName },
+              country: regName || addr.state || addr.province || addr.country || getRealmDisplayName(realmKey),
+              code: (addr.country_code || realmKey).slice(0, 2).toUpperCase(),
+              lat,
+              lon,
+              isSmall: ['town', 'village', 'hamlet', 'suburb'].includes(r.addresstype),
+              _rank: exactBonus + catPenalty + typeRank - Math.min(2, (parseFloat(r.importance) || 0) * 2)
+            });
+          }
+        } catch {}
+      };
+
+      if (isCJK) {
+        // Nominatim with countrycodes has far better coverage for Chinese/CJK prefecture & county cities
+        await runNominatim();
+        if (!rawResults.length) await runOpenMeteo();
+      } else {
+        await runOpenMeteo();
+        const hasExact = rawResults.some(x => normalizeCityNameKey(x.names.en) === qNorm);
+        if (!hasExact || rawResults.length < 2) await runNominatim();
       }
-      return results;
+
+      rawResults.sort((a, b) => (a._rank ?? 99) - (b._rank ?? 99));
+      return dedupeCityItems(rawResults, realmKey).map(({ _rank, ...clean }) => clean);
     }
 
     let pinVerifyPending = false;
