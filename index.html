@@ -310,7 +310,7 @@
   <datalist id="trip-name-suggestions"></datalist>
 
   <!-- Route Quick Transport, Unified Trip Tag & Transit Time Popover -->
-  <div id="route-popover" class="hidden fixed z-[35] atlas-glass rounded-2xl p-2.5 flex flex-col gap-2 w-[274px] max-w-[calc(100vw-24px)]" style="transform: translate(-50%, -110%);">
+  <div id="route-popover" class="hidden fixed z-[35] atlas-glass rounded-2xl p-2.5 flex flex-col gap-2 w-[274px] max-w-[calc(100vw-24px)] max-h-[calc(100vh-88px)] overflow-y-auto atlas-scroll shadow-2xl">
     <div class="flex items-center justify-between gap-1.5 px-1">
       <div class="flex items-center gap-1.5 min-w-0">
         <span id="route-pop-title" class="text-xs font-medium truncate" style="color: var(--text-main);"></span>
@@ -5420,9 +5420,33 @@
 
     let tripEditorState = null;
 
+    function positionRoutePopover(anchorX = null, anchorY = null) {
+      const pop = document.getElementById('route-popover');
+      if (!pop || pop.classList.contains('hidden')) return;
+      if (anchorX != null) pop._anchorX = anchorX;
+      if (anchorY != null) pop._anchorY = anchorY;
+      const ax = pop._anchorX ?? (window.innerWidth / 2);
+      const ay = pop._anchorY ?? (window.innerHeight / 2);
+      const vw = window.innerWidth, vh = window.innerHeight;
+      const padX = 12, topSafe = 68, botSafe = 16;
+      const popW = pop.offsetWidth || 274;
+      const popH = pop.offsetHeight || 220;
+      const left = Math.max(padX, Math.min(vw - popW - padX, ax - popW / 2));
+      // Prefer above anchor; if not enough room above header, flip below anchor; then strictly clamp inside viewport
+      let top = ay - popH - 16;
+      if (top < topSafe) {
+        const below = ay + 18;
+        top = (below + popH <= vh - botSafe) ? below : Math.max(topSafe, vh - popH - botSafe);
+      }
+      top = Math.max(topSafe, Math.min(vh - popH - botSafe, top));
+      pop.style.left = Math.round(left) + 'px';
+      pop.style.top = Math.round(top) + 'px';
+    }
+
     function closeTripEditor() {
       tripEditorState = null;
       document.getElementById('trip-editor-box')?.classList.add('hidden');
+      positionRoutePopover();
     }
 
     function populateRoutePopTripSelect(route) {
@@ -5523,6 +5547,7 @@
         prevEl.textContent = stops.join(' ⟶ ');
         prevEl.title = stops.join(' ⟶ ');
       }
+      positionRoutePopover();
     }
 
     function openTripEditor(route, { isNew = false } = {}) {
@@ -5579,8 +5604,8 @@
         originId: initOrigin,
         firstNextId: existing?.tripFirstNext || ''
       };
-      refreshTripEditorLoopUI();
       box.classList.remove('hidden');
+      refreshTripEditorLoopUI();
       if (isNew && nameEl) setTimeout(() => nameEl.focus(), 40);
     }
 
@@ -5658,9 +5683,8 @@
         };
         modesBox.appendChild(b);
       }
-      pop.style.left = Math.max(136, Math.min(W - 136, x)) + 'px';
-      pop.style.top = Math.max(158, Math.min(H - 60, y)) + 'px';
       pop.classList.remove('hidden');
+      positionRoutePopover(x, y);
       if (autoFocusDuration) setTimeout(() => durEl.focus(), 60);
     }
     function hideRoutePopover() { state.selectedRouteId = null; document.getElementById('route-popover').classList.add('hidden'); }
