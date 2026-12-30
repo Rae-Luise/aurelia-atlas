@@ -249,6 +249,15 @@
     </button>
   </div>
 
+  <!-- Cinematic Journey Replay HUD -->
+  <div id="replay-hud" class="hidden fixed top-16 sm:top-20 left-1/2 -translate-x-1/2 z-30 w-max max-w-[calc(100vw-24px)] atlas-glass rounded-full pl-3.5 pr-2 py-1.5 flex items-center gap-2.5 shadow-2xl whitespace-nowrap">
+    <span id="replay-hud-mode" class="text-sm shrink-0">🚆</span>
+    <span id="replay-hud-leg" class="text-xs font-semibold truncate max-w-[180px] sm:max-w-[280px]" style="color: var(--text-main);"></span>
+    <span id="replay-hud-meta" class="text-[11px] opacity-70 hidden sm:inline" style="color: var(--text-sub);"></span>
+    <span id="replay-hud-step" class="text-[10px] font-mono px-1.5 py-0.5 rounded-full shrink-0" style="background: var(--accent-soft); color: var(--accent);">1/1</span>
+    <button id="btn-replay-hud-stop" class="w-6 h-6 rounded-full flex items-center justify-center text-[11px] opacity-70 hover:opacity-100 cursor-pointer shrink-0" style="color: var(--text-sub);" title="Stop">✕</button>
+  </div>
+
   <!-- Mobile Two-Step Province Selection Bar (prevents accidental modal popups on touch) -->
   <div id="mobile-region-bar" class="hidden fixed bottom-20 left-1/2 -translate-x-1/2 z-[28] w-max max-w-[calc(100vw-24px)] atlas-glass rounded-full pl-3.5 pr-1.5 py-1.5 flex items-center gap-2 shadow-2xl whitespace-nowrap">
     <span style="color: var(--accent);" class="text-xs shrink-0">📍</span>
@@ -3042,9 +3051,11 @@
       const isNight = state.theme === 'night';
       const realmKey = state.activeRealm;
 
-      state.cam.x += (state.cam.targetX - state.cam.x) * 0.12;
-      state.cam.y += (state.cam.targetY - state.cam.y) * 0.12;
-      state.cam.zoom += (state.cam.targetZoom - state.cam.zoom) * 0.12;
+      if (state.replay.active) updateReplayCamera(now);
+      const camLerp = state.replay.active ? 0.14 : 0.12;
+      state.cam.x += (state.cam.targetX - state.cam.x) * camLerp;
+      state.cam.y += (state.cam.targetY - state.cam.y) * camLerp;
+      state.cam.zoom += (state.cam.targetZoom - state.cam.zoom) * camLerp;
 
       const regions = getRealmRegions(realmKey);
       const visitedRegMap = getVisitedRegionMap(realmKey);
@@ -3490,29 +3501,259 @@
       ctx.fillText(label, lx, ly); ctx.restore();
     }
 
+    function easeInOutCubic(t) {
+      return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+    }
+
+    function updateReplayHudUI() {
+      const hud = document.getElementById('replay-hud');
+      if (!hud) return;
+      const rp = state.replay;
+      if (!rp.active || !rp.routeOrder.length) { hud.classList.add('hidden'); return; }
+      const seg = rp.routeOrder[Math.min(rp.segmentIdx, rp.routeOrder.length - 1)];
+      const activeCities = getActiveCities();
+      const c1 = activeCities.find(c => c.id === seg.from);
+      const c2 = activeCities.find(c => c.id === seg.to);
+      if (!c1 || !c2) { hud.classList.add('hidden'); return; }
+      const modeIcons = getRouteIconsText(seg);
+      const modeLabels = getRouteLabelsText(seg);
+      document.getElementById('replay-hud-mode').textContent = modeIcons;
+      document.getElementById('replay-hud-leg').textContent = `${getCityName(c1)} ⟶ ${getCityName(c2)}`;
+      document.getElementById('replay-hud-meta').textContent = seg.duration ? `${modeLabels} · ${seg.duration}` : modeLabels;
+      document.getElementById('replay-hud-step').textContent = `${rp.segmentIdx + 1}/${rp.routeOrder.length}`;
+      hud.classList.remove('hidden');
+    }
+
+    function prepareReplaySegment(idx, { skipIntro = false } = {}) {
+      const rp = state.replay;
+      const seg = rp.routeOrder[idx];
+      if (!seg) return false;
+      const activeCities = getActiveCities();
+      const c1 = activeCities.find(c => c.id === seg.from);
+      const c2 = activeCities.find(c => c.id === seg.to);
+      if (!c1 || !c2) return false;
+      const pr = getActiveRealmProj();
+      const z1 = Math.max(2.3, Math.min(3.8, computeIdealCityZoom(c1, { isSmall: !!c1.isSmall })));
+      const z2 = Math.max(2.3, Math.min(3.8, computeIdealCityZoom(c2, { isSmall: !!c2.isSmall })));
+      const geoDist = Math.hypot((c2.lon - c1.lon) * pr.cosLat, c2.lat - c1.lat);
+      const primaryMode = getRouteModes(seg)[0] || 'train';
+      const speedScale = primaryMode === 'plane' ? 0.88 : 1.0;
+      rp.segmentIdx = idx;
+      rp.zStart = z1;
+      rp.zEnd = z2;
+      rp.segDur = Math.max(1.9, Math.min(3.4, (1.65 + geoDist * 0.085) * speedScale));
+      rp.t = 0;
+      rp.easedU = 0;
+      rp.phase = skipIntro ? 'travel' : 'intro';
+      rp.phaseT = 0;
+      rp.phaseDur = skipIntro ? rp.segDur : 0.9;
+      rp.didArriveBurst = false;
+      updateReplayHudUI();
+      return true;
+    }
+
+    function updateReplayCamera(now) {
+      const rp = state.replay;
+      if (!rp.active || !rp.routeOrder.length) return;
+      const dt = Math.min(0.05, Math.max(0.004, (now - (rp.lastNow || now)) / 1000));
+      rp.lastNow = now;
+
+      const seg = rp.routeOrder[rp.segmentIdx];
+      const activeCities = getActiveCities();
+      const c1 = seg && activeCities.find(c => c.id === seg.from);
+      const c2 = seg && activeCities.find(c => c.id === seg.to);
+      if (!c1 || !c2) { stopReplay(); return; }
+
+      const pr = getActiveRealmProj();
+      const primaryMode = getRouteModes(seg)[0] || 'train';
+
+      const setCamGeo = (lon, lat, zoom) => {
+        const z = Math.max(0.85, Math.min(5.2, zoom));
+        const s = pr.baseScale * z;
+        state.cam.targetZoom = z;
+        state.cam.targetX = -(lon - pr.centerLon) * pr.cosLat * s;
+        state.cam.targetY = (lat - pr.centerLat) * s;
+      };
+
+      if (rp.phase === 'intro') {
+        rp.phaseT = Math.min(1, rp.phaseT + dt / (rp.phaseDur || 0.9));
+        rp.easedU = 0;
+        setCamGeo(c1.lon, c1.lat, rp.zStart);
+        if (rp.phaseT >= 1) {
+          rp.phase = 'travel';
+          rp.t = 0;
+          rp.easedU = 0;
+          playChime('soft');
+        }
+        return;
+      }
+
+      if (rp.phase === 'travel') {
+        rp.t = Math.min(1, rp.t + dt / (rp.segDur || 2.4));
+        const u = easeInOutCubic(rp.t);
+        rp.easedU = u;
+
+        // Evaluate geographic quadratic arc matching the drawn 2D route curve
+        const dx = (c2.lon - c1.lon) * pr.cosLat;
+        const dy = -(c2.lat - c1.lat);
+        const d = Math.hypot(dx, dy) || 0.0001;
+        const archRatio = primaryMode === 'plane' ? 0.22 : (primaryMode === 'ferry' ? 0.14 : 0.10);
+        let nx = -dy / d, ny = dx / d;
+        if (ny > 0) { nx = -nx; ny = -ny; }
+        const midLon = (c1.lon + c2.lon) * 0.5;
+        const midLat = (c1.lat + c2.lat) * 0.5;
+        const ctrlLon = midLon + (nx * d * archRatio) / Math.max(0.15, pr.cosLat);
+        const ctrlLat = midLat - (ny * d * archRatio);
+        const mt = 1 - u;
+        const curLon = mt * mt * c1.lon + 2 * mt * u * ctrlLon + u * u * c2.lon;
+        const curLat = mt * mt * c1.lat + 2 * mt * u * ctrlLat + u * u * c2.lat;
+
+        // Gentle breathing zoom: pull back slightly mid-journey on long legs, glide back in on approach
+        const spanLon = Math.max(1.2, Math.abs(c2.lon - c1.lon) * 1.45);
+        const spanLat = Math.max(1.0, Math.abs(c2.lat - c1.lat) * 1.45);
+        const fitZ = Math.min(
+          (W * (W < 640 ? 0.70 : 0.62)) / (spanLon * pr.cosLat * pr.baseScale),
+          (H * (W < 640 ? 0.56 : 0.58)) / (spanLat * pr.baseScale)
+        );
+        const baseZ = rp.zStart + (rp.zEnd - rp.zStart) * u;
+        const dipWeight = primaryMode === 'plane' ? 0.52 : 0.28;
+        const zFloor = Math.max(1.05, Math.min(baseZ, fitZ * (primaryMode === 'plane' ? 1.15 : 1.35)));
+        const curZoom = baseZ - (baseZ - zFloor) * dipWeight * Math.sin(u * Math.PI);
+
+        setCamGeo(curLon, curLat, curZoom);
+
+        if (rp.t >= 1) {
+          rp.phase = 'arrive';
+          rp.phaseT = 0;
+          rp.phaseDur = 0.72;
+          rp.easedU = 1;
+          rp.didArriveBurst = false;
+        }
+        return;
+      }
+
+      if (rp.phase === 'arrive') {
+        rp.phaseT = Math.min(1, rp.phaseT + dt / (rp.phaseDur || 0.72));
+        rp.easedU = 1;
+        setCamGeo(c2.lon, c2.lat, rp.zEnd);
+        if (rp.phaseT >= 1) {
+          const nextIdx = rp.segmentIdx + 1;
+          if (nextIdx >= rp.routeOrder.length) {
+            const visitedIds = new Set();
+            for (const r of rp.routeOrder) { visitedIds.add(r.from); visitedIds.add(r.to); }
+            const tourCities = activeCities.filter(c => visitedIds.has(c.id));
+            stopReplay();
+            if (tourCities.length) focusCities2D(tourCities);
+          } else {
+            const nextSeg = rp.routeOrder[nextIdx];
+            const continuous = nextSeg.from === c2.id;
+            if (!prepareReplaySegment(nextIdx, { skipIntro: continuous })) stopReplay();
+          }
+        }
+      }
+    }
+
     function drawReplayComet(now, isNight) {
       const rp = state.replay;
-      if (!rp.routeOrder.length) { rp.active = false; return; }
+      if (!rp.routeOrder.length) { stopReplay(); return; }
       const seg = rp.routeOrder[rp.segmentIdx];
       const activeCities = getActiveCities();
       const c1 = activeCities.find(c => c.id === seg.from), c2 = activeCities.find(c => c.id === seg.to);
-      if (!c1 || !c2) { rp.active = false; return; }
+      if (!c1 || !c2) { stopReplay(); return; }
       const lay = lastRouteLayouts.find(l => l.route.id === seg.id);
-      const curve = lay ? lay.curve : getRouteCurve(c1, c2, seg.mode);
-      rp.t += 0.014;
-      const pt = evalQuad(curve.p1, { x: curve.cx, y: curve.cy }, curve.p2, Math.min(1, rp.t));
-      if (Math.random() > 0.3) {
-        state.particles.push({ x: pt.x, y: pt.y, vx: (Math.random() - 0.5) * 0.5, vy: (Math.random() - 0.5) * 0.5 - 0.3, size: 2.2 + Math.random() * 1.8, life: 0.9, decay: 0.025, color: isNight ? '#ffe49e' : '#c96b28', twinkle: Math.random() * 6 });
+      const primaryMode = getRouteModes(seg)[0] || 'train';
+      const modeInfo = getModeInfo(primaryMode);
+      const modeColor = isNight ? modeInfo.colorNight : modeInfo.colorDay;
+      const curve = lay ? lay.curve : getRouteCurve(c1, c2, primaryMode);
+      const u = Math.max(0, Math.min(1, rp.easedU ?? 0));
+      const ctrl = { x: curve.cx, y: curve.cy };
+      const pt = evalQuad(curve.p1, ctrl, curve.p2, u);
+
+      // Gently part fog around the moving vehicle
+      if (state.fogEnabled) {
+        state.lantern.targetX = pt.x;
+        state.lantern.targetY = pt.y;
+        state.lantern.targetOpacity = 1;
       }
-      const g = ctx.createRadialGradient(pt.x, pt.y, 1, pt.x, pt.y, 18);
-      g.addColorStop(0, '#ffffff'); g.addColorStop(0.35, isNight ? 'rgba(255, 218, 120, 0.9)' : 'rgba(204, 102, 40, 0.9)'); g.addColorStop(1, 'rgba(255, 200, 90, 0)');
-      ctx.fillStyle = g; ctx.beginPath(); ctx.arc(pt.x, pt.y, 18, 0, Math.PI * 2); ctx.fill();
-      if (rp.t >= 1) {
-        spawnMagicBurst(curve.p2.x, curve.p2.y, 20, true); playChime('click');
-        rp.t = 0; rp.segmentIdx++;
-        if (rp.segmentIdx >= rp.routeOrder.length) stopReplay();
-        else { const nextTo = activeCities.find(c => c.id === rp.routeOrder[rp.segmentIdx].to); if (nextTo) flyToCity2D(nextTo, 1.3); }
+
+      // Trigger arrival sparkle burst once upon reaching destination
+      if (rp.phase === 'arrive' && !rp.didArriveBurst) {
+        rp.didArriveBurst = true;
+        spawnMagicBurst(curve.p2.x, curve.p2.y, 26, true);
+        state.ripples.push({ x: curve.p2.x, y: curve.p2.y, radius: 6, maxRadius: 56, life: 1, delay: 0, color: modeColor });
+        playChime('click');
       }
+
+      // 1. Illuminated traveled filament trail from 0 -> u
+      if (u > 0.01) {
+        const steps = 28;
+        ctx.save();
+        ctx.beginPath();
+        for (let i = 0; i <= steps; i++) {
+          const s = (u * i) / steps;
+          const p = evalQuad(curve.p1, ctrl, curve.p2, s);
+          if (i === 0) ctx.moveTo(p.x, p.y); else ctx.lineTo(p.x, p.y);
+        }
+        ctx.strokeStyle = modeColor;
+        ctx.lineCap = 'round';
+        ctx.shadowColor = modeColor;
+        ctx.shadowBlur = isNight ? 14 : 8;
+        ctx.globalAlpha = isNight ? 0.92 : 0.82;
+        ctx.lineWidth = 3.2;
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      // 2. Trailing stardust particles during travel
+      if (rp.phase === 'travel' && Math.random() > 0.22) {
+        state.particles.push({
+          x: pt.x + (Math.random() - 0.5) * 4,
+          y: pt.y + (Math.random() - 0.5) * 4,
+          vx: (Math.random() - 0.5) * 0.45,
+          vy: (Math.random() - 0.5) * 0.45 - 0.22,
+          size: 2.0 + Math.random() * 1.8,
+          life: 0.85,
+          decay: 0.026,
+          color: modeColor,
+          twinkle: Math.random() * 6
+        });
+      }
+
+      // 3. Soft pulsing aura + glowing transport vehicle medallion
+      const pulse = 1 + 0.08 * Math.sin(now * 0.01);
+      const aura = ctx.createRadialGradient(pt.x, pt.y, 2, pt.x, pt.y, 28 * pulse);
+      aura.addColorStop(0, isNight ? 'rgba(255, 245, 210, 0.92)' : 'rgba(255, 248, 232, 0.92)');
+      aura.addColorStop(0.45, isNight ? 'rgba(230, 184, 92, 0.42)' : 'rgba(180, 102, 42, 0.32)');
+      aura.addColorStop(1, 'rgba(230, 184, 92, 0)');
+      ctx.fillStyle = aura;
+      ctx.beginPath();
+      ctx.arc(pt.x, pt.y, 28 * pulse, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Compute tangent heading for airplane orientation
+      const uPrev = Math.max(0, u - 0.02), uNext = Math.min(1, u + 0.02);
+      const pPrev = evalQuad(curve.p1, ctrl, curve.p2, uPrev);
+      const pNext = evalQuad(curve.p1, ctrl, curve.p2, uNext);
+      const heading = Math.atan2(pNext.y - pPrev.y, pNext.x - pPrev.x);
+
+      ctx.save();
+      ctx.translate(pt.x, pt.y);
+      ctx.beginPath();
+      ctx.arc(0, 0, 15, 0, Math.PI * 2);
+      ctx.fillStyle = isNight ? 'rgba(11, 18, 36, 0.94)' : 'rgba(250, 243, 226, 0.96)';
+      ctx.fill();
+      ctx.lineWidth = 2;
+      ctx.strokeStyle = modeColor;
+      ctx.stroke();
+
+      if (primaryMode === 'plane') {
+        ctx.rotate(heading + Math.PI / 4);
+      }
+      ctx.font = '15px "Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(modeInfo.icon, 0, 1);
+      ctx.restore();
     }
 
     function drawMagicOverlay(now) {
@@ -3999,7 +4240,10 @@
       if (state.cam.dragging) {
         const dx = mx - state.cam.lastX, dy = my - state.cam.lastY;
         const totalMoved = Math.hypot(mx - (state.cam.startX ?? state.cam.lastX), my - (state.cam.startY ?? state.cam.lastY));
-        if (totalMoved > (isTouch ? 10 : 4)) state.cam.dragMoved = true;
+        if (totalMoved > (isTouch ? 10 : 4)) {
+          state.cam.dragMoved = true;
+          if (state.replay.active) stopReplay();
+        }
         state.cam.x += dx; state.cam.y += dy;
         state.cam.targetX = state.cam.x; state.cam.targetY = state.cam.y;
         state.cam.lastX = mx; state.cam.lastY = my;
@@ -4231,6 +4475,7 @@
         return;
       }
       if (state.view !== 'realm') return;
+      if (state.replay.active) stopReplay();
       const factor = e.deltaY < 0 ? 1.15 : 0.87;
       const newZoom = Math.max(0.55, Math.min(6.0, state.cam.targetZoom * factor));
       const mx = e.clientX - W / 2, my = e.clientY - H / 2;
@@ -5673,18 +5918,57 @@
     function enterPinDropMode() { document.getElementById('add-city-modal').classList.add('hidden'); state.pinDropMode = true; document.body.classList.add('pin-drop-mode'); document.getElementById('pin-drop-banner').classList.remove('hidden'); }
     function exitPinDropMode() { state.pinDropMode = false; document.body.classList.remove('pin-drop-mode'); document.getElementById('pin-drop-banner').classList.add('hidden'); }
 
+    function buildReplayRouteOrder(routes, realmCities) {
+      if (routes.length <= 1) return [...routes];
+      const remaining = [...routes];
+      const ordered = [];
+      const home = realmCities.find(c => c.isHome);
+      let startIdx = home ? remaining.findIndex(r => r.from === home.id) : 0;
+      if (startIdx < 0) startIdx = 0;
+      ordered.push(remaining.splice(startIdx, 1)[0]);
+      while (remaining.length) {
+        const lastTo = ordered[ordered.length - 1].to;
+        const nextIdx = remaining.findIndex(r => r.from === lastTo);
+        ordered.push(remaining.splice(nextIdx >= 0 ? nextIdx : 0, 1)[0]);
+      }
+      return ordered;
+    }
+
     function startReplay() {
       if (state.replay.active) { stopReplay(); return; }
-      const visIds = new Set(getVisibleRealmCities().map(c => c.id));
-      const order = getActiveRoutes().filter(r => r.realm === state.activeRealm && visIds.has(r.from) && visIds.has(r.to));
-      if (!order.length) return;
-      state.replay.active = true; state.replay.routeOrder = order; state.replay.segmentIdx = 0; state.replay.t = 0;
-      document.getElementById('replay-icon').textContent = '■'; document.getElementById('btn-replay').classList.add('atlas-btn-active');
-      const first = getActiveCities().find(c => c.id === order[0].from);
-      if (first) flyToCity2D(first, 1.3);
+      const realmCities = getActiveCities().filter(c => c.realm === state.activeRealm);
+      const cityIds = new Set(realmCities.map(c => c.id));
+      const rawRoutes = getActiveRoutes().filter(r => r.realm === state.activeRealm && cityIds.has(r.from) && cityIds.has(r.to));
+      if (!rawRoutes.length) {
+        playChime('soft');
+        showToast(state.lang === 'zh' ? '请先在两座城市之间连线，再重温旅途' : (state.lang === 'de' ? 'Verbinde zuerst zwei Städte für die Reisevorschau' : 'Connect at least two cities to replay your journey'));
+        return;
+      }
+      closeDrawer();
+      hideRoutePopover();
+      hideMobileRegionBar();
+      const order = buildReplayRouteOrder(rawRoutes, realmCities);
+      state.replay.active = true;
+      state.replay.routeOrder = order;
+      state.replay.lastNow = performance.now();
+      document.getElementById('replay-icon').textContent = '■';
+      document.getElementById('btn-replay').classList.add('atlas-btn-active');
+      prepareReplaySegment(0, { skipIntro: false });
+      const first = realmCities.find(c => c.id === order[0].from);
+      if (first) {
+        const pt = project2D(first.lon, first.lat);
+        spawnMagicBurst(pt.x, pt.y, 18, true);
+      }
       playChime('unfold');
     }
-    function stopReplay() { state.replay.active = false; document.getElementById('replay-icon').textContent = '▶'; document.getElementById('btn-replay').classList.remove('atlas-btn-active'); }
+
+    function stopReplay() {
+      state.replay.active = false;
+      state.replay.phase = null;
+      document.getElementById('replay-icon').textContent = '▶';
+      document.getElementById('btn-replay').classList.remove('atlas-btn-active');
+      document.getElementById('replay-hud')?.classList.add('hidden');
+    }
 
     // =========================================================================
     // 12. EVENT LISTENERS & BOOTSTRAP
@@ -5697,6 +5981,7 @@
     document.getElementById('btn-return-my-planet').addEventListener('click', returnToMyPlanet);
     document.getElementById('btn-close-drawer').addEventListener('click', closeDrawer);
     document.getElementById('btn-replay').addEventListener('click', startReplay);
+    document.getElementById('btn-replay-hud-stop')?.addEventListener('click', () => { stopReplay(); playChime('soft'); });
     document.getElementById('btn-fog').addEventListener('click', () => { state.fogEnabled = !state.fogEnabled; document.getElementById('btn-fog').classList.toggle('atlas-btn-active', state.fogEnabled); playChime('soft'); });
     document.getElementById('btn-towns').addEventListener('click', () => {
       state.showSmallTowns = !state.showSmallTowns;
