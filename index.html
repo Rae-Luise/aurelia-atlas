@@ -198,6 +198,12 @@
         <span id="account-label" class="max-w-[76px] truncate hidden sm:inline" data-i18n="loginBtn">登录</span>
       </button>
 
+      <!-- 3D Globe Journey Replay Button (visible on 3D Globe) -->
+      <button id="btn-globe-replay" class="atlas-glass atlas-btn rounded-full px-2.5 sm:px-3 py-1.5 sm:py-2 text-xs font-medium flex items-center gap-1 cursor-pointer transition-transform active:scale-95" title="重温旅途">
+        <span id="globe-replay-icon">▶</span>
+        <span id="globe-replay-label" class="hidden md:inline">重温旅途</span>
+      </button>
+
       <!-- Cross-Country Flight / Global Routes Button (visible on 3D Globe) -->
       <button id="btn-open-global-route" class="atlas-glass atlas-btn rounded-full px-2.5 sm:px-3 py-1.5 sm:py-2 text-xs font-medium flex items-center gap-1 cursor-pointer transition-transform active:scale-95" title="跨国航线">
         <span>✈️</span>
@@ -2765,11 +2771,12 @@
     // =========================================================================
     function drawGlobe(now) {
       const isNight = state.theme === 'night';
+      if (state.replay.active && state.replay.mode === 'globe') updateGlobeReplay(now);
       state.globe.userZoom += ((state.globe.targetUserZoom || 1.0) - state.globe.userZoom) * 0.14;
       const { cx, cy } = getGlobeCenter(); const R = getGlobeRadius();
       const visiting = isVisitingFriend();
 
-      if (state.globe.targetRotLon !== null && !state.globe.dragging && !state.globe.transitioning) {
+      if (state.globe.targetRotLon !== null && !state.globe.dragging && !state.globe.transitioning && !(state.replay.active && state.replay.mode === 'globe')) {
         let dLon = ((state.globe.targetRotLon - state.globe.rotLon + 540) % 360) - 180;
         const dLat = state.globe.targetRotLat - state.globe.rotLat;
         state.globe.rotLon += dLon * 0.1; state.globe.rotLat += dLat * 0.1;
@@ -2990,8 +2997,12 @@
       ctx.strokeStyle = isNight ? 'rgba(160, 205, 255, 0.28)' : 'rgba(128, 92, 50, 0.4)';
       ctx.lineWidth = 1.2; ctx.beginPath(); ctx.arc(cx, cy, R, 0, Math.PI * 2); ctx.stroke();
 
-      // Render Cross-Country (Inter-Realm) 3D Great-Circle Flight Arcs soaring over the planet
-      drawGlobeCrossRoutes(now, isNight, R, cx, cy);
+      // Render Cross-Country 3D Flight Arcs or Active 3D Journey Replay
+      if (state.replay.active && state.replay.mode === 'globe') {
+        drawGlobeReplay(now, isNight, R, cx, cy);
+      } else {
+        drawGlobeCrossRoutes(now, isNight, R, cx, cy);
+      }
 
       for (const rKey of activeRealms) {
         const foc = getRealmGlobeFocus(rKey);
@@ -3206,6 +3217,282 @@
         }
         ctx.restore();
       }
+    }
+
+    function buildGlobeArcMeta(c1, c2) {
+      const lat1 = c1.lat * DEG2RAD, lon1 = c1.lon * DEG2RAD;
+      const lat2 = c2.lat * DEG2RAD, lon2 = c2.lon * DEG2RAD;
+      const v1 = { x: Math.cos(lat1) * Math.cos(lon1), y: Math.cos(lat1) * Math.sin(lon1), z: Math.sin(lat1) };
+      const v2 = { x: Math.cos(lat2) * Math.cos(lon2), y: Math.cos(lat2) * Math.sin(lon2), z: Math.sin(lat2) };
+      const dot = Math.max(-1, Math.min(1, v1.x * v2.x + v1.y * v2.y + v1.z * v2.z));
+      const omega = Math.acos(dot);
+      const isCross = c1.realm !== c2.realm;
+      const maxAlt = isCross
+        ? Math.min(0.28, 0.065 + omega * 0.115)
+        : Math.min(0.11, 0.024 + omega * 0.14);
+      return { v1, v2, omega, sinOmega: Math.sin(omega), isCross, maxAlt };
+    }
+
+    function prepareGlobeReplaySegment(idx, { skipIntro = false } = {}) {
+      const rp = state.replay;
+      const seg = rp.routeOrder[idx];
+      if (!seg) return false;
+      const activeCities = getActiveCities();
+      const c1 = activeCities.find(c => c.id === seg.from);
+      const c2 = activeCities.find(c => c.id === seg.to);
+      if (!c1 || !c2) return false;
+      const meta = buildGlobeArcMeta(c1, c2);
+      const primaryMode = seg._playMode || getRouteModes(seg)[0] || 'plane';
+      const speedScale = primaryMode === 'plane' ? 0.92 : 1.05;
+      rp.segmentIdx = idx;
+      rp.segDur = Math.max(2.1, Math.min(4.0, (1.85 + meta.omega * 1.45) * speedScale));
+      rp.t = 0;
+      rp.easedU = 0;
+      rp.phase = skipIntro ? 'travel' : 'intro';
+      rp.phaseT = 0;
+      rp.phaseDur = skipIntro ? rp.segDur : 0.95;
+      rp.didArriveBurst = false;
+      updateReplayHudUI();
+      return true;
+    }
+
+    function updateGlobeReplay(now) {
+      const rp = state.replay;
+      if (!rp.active || rp.mode !== 'globe' || !rp.routeOrder.length) return;
+      const dt = Math.min(0.05, Math.max(0.004, (now - (rp.lastNow || now)) / 1000));
+      rp.lastNow = now;
+
+      const seg = rp.routeOrder[rp.segmentIdx];
+      const activeCities = getActiveCities();
+      const c1 = seg && activeCities.find(c => c.id === seg.from);
+      const c2 = seg && activeCities.find(c => c.id === seg.to);
+      if (!c1 || !c2) { stopReplay(); return; }
+
+      const meta = buildGlobeArcMeta(c1, c2);
+      const steerGlobe = (lon, lat, targetZoom, rate = 0.11) => {
+        let dLon = ((lon - state.globe.rotLon + 540) % 360) - 180;
+        const clampedLat = Math.max(-62, Math.min(62, lat));
+        const dLat = clampedLat - state.globe.rotLat;
+        state.globe.rotLon += dLon * rate;
+        state.globe.rotLat += dLat * rate;
+        state.globe.velLon = 0;
+        state.globe.velLat = 0;
+        state.globe.targetUserZoom = targetZoom;
+      };
+
+      const closeZoom = meta.isCross ? 1.48 : 1.72;
+      const cruiseZoom = Math.max(1.06, closeZoom - meta.omega * 0.28);
+
+      if (rp.phase === 'intro') {
+        rp.phaseT = Math.min(1, rp.phaseT + dt / (rp.phaseDur || 0.95));
+        rp.easedU = 0;
+        steerGlobe(c1.lon, c1.lat, closeZoom, 0.12);
+        if (rp.phaseT >= 1) {
+          rp.phase = 'travel';
+          rp.t = 0;
+          rp.easedU = 0;
+          playChime('soft');
+        }
+        return;
+      }
+
+      if (rp.phase === 'travel') {
+        rp.t = Math.min(1, rp.t + dt / (rp.segDur || 2.6));
+        const u = easeInOutCubic(rp.t);
+        rp.easedU = u;
+        const g = slerpGeoPoint(meta.v1, meta.v2, meta.omega, meta.sinOmega, u);
+        const arcLift = Math.sin(Math.PI * u);
+        const z = closeZoom * (1 - arcLift) + cruiseZoom * arcLift;
+        steerGlobe(g.lon, g.lat, z, 0.13);
+        if (rp.t >= 1) {
+          rp.phase = 'arrive';
+          rp.phaseT = 0;
+          rp.phaseDur = 0.85;
+          rp.easedU = 1;
+          if (!rp.didArriveBurst) {
+            rp.didArriveBurst = true;
+            const { cx, cy } = getGlobeCenter();
+            const R = getGlobeRadius();
+            const pe = project3D(c2.lon, c2.lat, R, cx, cy);
+            if (pe.z > 0) spawnMagicBurst(pe.x, pe.y, 16, true);
+            playChime('click');
+          }
+        }
+        return;
+      }
+
+      if (rp.phase === 'arrive') {
+        rp.phaseT = Math.min(1, rp.phaseT + dt / (rp.phaseDur || 0.85));
+        rp.easedU = 1;
+        steerGlobe(c2.lon, c2.lat, closeZoom, 0.12);
+        if (rp.phaseT >= 1) {
+          const nextIdx = rp.segmentIdx + 1;
+          if (nextIdx < rp.routeOrder.length) {
+            prepareGlobeReplaySegment(nextIdx, { skipIntro: true });
+          } else {
+            stopReplay();
+            showToast(state.lang === 'zh' ? '✦ 跨国旅途重温完毕' : (state.lang === 'de' ? '✦ Weltreise abgeschlossen' : '✦ Global journey replay complete'));
+          }
+        }
+      }
+    }
+
+    function drawGlobeReplay(now, isNight, R, cx, cy) {
+      const rp = state.replay;
+      if (!rp.active || rp.mode !== 'globe' || !rp.routeOrder.length) return;
+      const activeCities = getActiveCities();
+      const cityMap = new Map(activeCities.map(c => [c.id, c]));
+      const STEPS = 64;
+      const drawnLabels = [];
+
+      const drawArcPts = (pts, strokeStyle, lineWidth, alpha, dash = []) => {
+        const segs = [];
+        let cur = [];
+        for (const pt of pts) {
+          if (pt.vis) cur.push(pt);
+          else { if (cur.length >= 2) segs.push(cur); cur = []; }
+        }
+        if (cur.length >= 2) segs.push(cur);
+        if (!segs.length) return;
+        ctx.save();
+        ctx.lineCap = 'round';
+        ctx.lineJoin = 'round';
+        ctx.strokeStyle = strokeStyle;
+        ctx.lineWidth = lineWidth;
+        ctx.globalAlpha = alpha;
+        ctx.setLineDash(dash);
+        for (const s of segs) {
+          ctx.beginPath();
+          ctx.moveTo(s[0].x, s[0].y);
+          for (let k = 1; k < s.length; k++) ctx.lineTo(s[k].x, s[k].y);
+          ctx.stroke();
+        }
+        ctx.restore();
+      };
+
+      const sampleArc = (meta, maxU = 1.0) => {
+        const pts = [];
+        const count = Math.max(2, Math.round(STEPS * maxU));
+        for (let i = 0; i <= count; i++) {
+          const t = (i / count) * maxU;
+          const g = slerpGeoPoint(meta.v1, meta.v2, meta.omega, meta.sinOmega, t);
+          const alt = meta.maxAlt * Math.sin(Math.PI * t);
+          const p = project3D(g.lon, g.lat, R * (1 + alt), cx, cy);
+          const vis = (p.z > 0) || (Math.hypot(p.x - cx, p.y - cy) > R * 0.992);
+          pts.push({ x: p.x, y: p.y, z: p.z, vis, t });
+        }
+        return pts;
+      };
+
+      const drawCityBeacon = (city, color, pulse = false) => {
+        const pe = project3D(city.lon, city.lat, R, cx, cy);
+        if (pe.z <= 0.08) return;
+        ctx.save();
+        if (pulse) {
+          const rPulse = 8 + 10 * ((now * 0.0022) % 1);
+          ctx.strokeStyle = isNight ? '#ffe9a8' : color;
+          ctx.globalAlpha = (1 - ((now * 0.0022) % 1)) * 0.85;
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.arc(pe.x, pe.y, rPulse, 0, Math.PI * 2);
+          ctx.stroke();
+        }
+        ctx.globalAlpha = 1;
+        ctx.fillStyle = isNight ? '#fff8df' : '#9c3a1d';
+        ctx.beginPath();
+        ctx.arc(pe.x, pe.y, pulse ? 4.2 : 3.2, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = color;
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.arc(pe.x, pe.y, pulse ? 7.2 : 5.6, 0, Math.PI * 2);
+        ctx.stroke();
+
+        if (!drawnLabels.some(l => Math.hypot(l.x - pe.x, l.y - pe.y) < 34)) {
+          drawnLabels.push({ x: pe.x, y: pe.y });
+          const label = getCityName(city);
+          ctx.font = '600 11px "Inter", "PingFang SC", sans-serif';
+          ctx.textAlign = 'center';
+          const tw = ctx.measureText(label).width;
+          ctx.fillStyle = isNight ? 'rgba(9, 16, 32, 0.82)' : 'rgba(252, 245, 229, 0.9)';
+          roundRect(ctx, pe.x - tw / 2 - 6, pe.y + 8, tw + 12, 17, 8);
+          ctx.fill();
+          ctx.fillStyle = isNight ? '#fff4d2' : '#4a2b14';
+          ctx.fillText(label, pe.x, pe.y + 20);
+        }
+        ctx.restore();
+      };
+
+      // 1. Draw completed legs so the full multi-country journey builds up on the globe
+      for (let i = 0; i < rp.segmentIdx; i++) {
+        const seg = rp.routeOrder[i];
+        const c1 = cityMap.get(seg.from), c2 = cityMap.get(seg.to);
+        if (!c1 || !c2) continue;
+        const meta = buildGlobeArcMeta(c1, c2);
+        const primaryMode = seg._playMode || getRouteModes(seg)[0] || 'plane';
+        const mInfo = getModeInfo(primaryMode);
+        const col = isNight ? (mInfo.colorNight || '#7cc4fa') : (mInfo.colorDay || '#2b5876');
+        const pts = sampleArc(meta, 1.0);
+        drawArcPts(pts, col, 4.8, isNight ? 0.22 : 0.18);
+        drawArcPts(pts, col, 2.2, isNight ? 0.88 : 0.84, primaryMode === 'plane' ? [6, 4] : []);
+        drawCityBeacon(c1, col, false);
+        drawCityBeacon(c2, col, false);
+      }
+
+      // 2. Draw active leg with progressive glowing trail + 32px starlight transport icon
+      const seg = rp.routeOrder[rp.segmentIdx];
+      const c1 = seg && cityMap.get(seg.from), c2 = seg && cityMap.get(seg.to);
+      if (!c1 || !c2) return;
+      const meta = buildGlobeArcMeta(c1, c2);
+      const primaryMode = seg._playMode || getRouteModes(seg)[0] || 'plane';
+      const mInfo = getModeInfo(primaryMode);
+      const col = isNight ? (mInfo.colorNight || '#7cc4fa') : (mInfo.colorDay || '#2b5876');
+
+      // Subtle preview guide arc for the full current leg
+      const fullPts = sampleArc(meta, 1.0);
+      drawArcPts(fullPts, col, 1.5, isNight ? 0.25 : 0.22, [4, 6]);
+
+      const u = Math.max(0, Math.min(1, rp.easedU || 0));
+      if (u > 0.005) {
+        const progPts = sampleArc(meta, u);
+        drawArcPts(progPts, col, 7.0, isNight ? 0.30 : 0.24);
+        drawArcPts(progPts, isNight ? '#fff3c4' : col, 2.6, 0.96);
+
+        // Floating 32px transport emoji with starlight aura (no dark box)
+        const head = progPts[progPts.length - 1];
+        const prev = progPts[Math.max(0, progPts.length - 2)];
+        if (head && head.vis) {
+          ctx.save();
+          const aura = ctx.createRadialGradient(head.x, head.y, 2, head.x, head.y, 28);
+          if (isNight) {
+            aura.addColorStop(0, 'rgba(255, 250, 224, 0.95)');
+            aura.addColorStop(0.42, 'rgba(244, 200, 110, 0.42)');
+            aura.addColorStop(1, 'rgba(244, 200, 110, 0)');
+          } else {
+            aura.addColorStop(0, 'rgba(255, 252, 240, 0.95)');
+            aura.addColorStop(0.45, 'rgba(186, 112, 42, 0.28)');
+            aura.addColorStop(1, 'rgba(186, 112, 42, 0)');
+          }
+          ctx.fillStyle = aura;
+          ctx.beginPath();
+          ctx.arc(head.x, head.y, 28, 0, Math.PI * 2);
+          ctx.fill();
+
+          const dx = head.x - prev.x, dy = head.y - prev.y;
+          ctx.translate(head.x, head.y);
+          if (primaryMode === 'plane' && Math.hypot(dx, dy) > 0.15) {
+            ctx.rotate(Math.atan2(dy, dx) + Math.PI / 4);
+          }
+          ctx.font = '32px "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif';
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillText(mInfo.icon, 0, 0);
+          ctx.restore();
+        }
+      }
+
+      drawCityBeacon(c1, col, rp.phase === 'intro');
+      drawCityBeacon(c2, col, rp.phase === 'arrive');
     }
 
     const REGION_PALETTE_NIGHT = [
@@ -4084,7 +4371,7 @@
     function render(now) {
       ctx.save(); ctx.scale(DPR, DPR);
       if (state.view === 'globe') {
-        if (!state.globe.dragging && !state.globe.transitioning && state.globe.targetRotLon === null) {
+        if (!state.globe.dragging && !state.globe.transitioning && state.globe.targetRotLon === null && !(state.replay.active && state.replay.mode === 'globe')) {
           state.globe.rotLon += state.globe.velLon;
           state.globe.rotLat = Math.max(-72, Math.min(72, state.globe.rotLat + state.globe.velLat));
           state.globe.velLon *= 0.92; state.globe.velLat *= 0.92;
@@ -4306,6 +4593,14 @@
         grBtn.title = grLbl;
         const grSpan = document.getElementById('global-route-btn-label');
         if (grSpan) grSpan.textContent = grLbl;
+      }
+      const gRepBtn = document.getElementById('btn-globe-replay');
+      if (gRepBtn) {
+        gRepBtn.classList.toggle('hidden', isRealm);
+        const repLbl = state.lang === 'zh' ? '重温旅途' : (state.lang === 'de' ? 'Abspielen' : 'Replay');
+        gRepBtn.title = repLbl;
+        const repSpan = document.getElementById('globe-replay-label');
+        if (repSpan) repSpan.textContent = repLbl;
       }
       document.getElementById('btn-open-add-city').classList.toggle('hidden', !isRealm || visiting);
       document.getElementById('btn-towns').classList.toggle('hidden', state.activeRealm !== 'EU');
@@ -6802,6 +7097,7 @@
       const order = buildReplayRouteOrder(routes, realmCities, startCityId, firstNextId, roundTrip);
       if (!order.length) return;
       state.replay.active = true;
+      state.replay.mode = '2d';
       state.replay.tripName = tripName || '';
       state.replay.routeOrder = order;
       state.replay.lastNow = performance.now();
@@ -6816,11 +7112,44 @@
       playChime('unfold');
     }
 
-    function openReplayPicker(rawRoutes, realmCities, tripEntries) {
+    function launchGlobeReplayWithRoutes(routes, allCities, tripName = '', startCityId = '', firstNextId = '', roundTrip = false) {
+      hideReplayPicker();
+      closeDrawer();
+      hideRoutePopover();
+      document.getElementById('global-route-modal')?.classList.add('hidden');
+      // If no explicit origin, prefer a natural degree-1 starting city (e.g. Shanghai in Shanghai -> Haikou -> Melbourne)
+      let autoStart = startCityId;
+      if (!autoStart && routes.length >= 2) {
+        const deg = new Map();
+        for (const r of routes) {
+          deg.set(r.from, (deg.get(r.from) || 0) + 1);
+          deg.set(r.to, (deg.get(r.to) || 0) + 1);
+        }
+        const fromDeg1 = routes.find(r => deg.get(r.from) === 1);
+        if (fromDeg1) autoStart = fromDeg1.from;
+      }
+      const order = buildReplayRouteOrder(routes, allCities, autoStart, firstNextId, roundTrip);
+      if (!order.length) return;
+      state.replay.active = true;
+      state.replay.mode = 'globe';
+      state.replay.tripName = tripName || '';
+      state.replay.routeOrder = order;
+      state.replay.lastNow = performance.now();
+      state.globe.targetRotLon = null;
+      state.globe.targetRotLat = null;
+      const gIcon = document.getElementById('globe-replay-icon');
+      if (gIcon) gIcon.textContent = '■';
+      document.getElementById('btn-globe-replay')?.classList.add('atlas-btn-active');
+      prepareGlobeReplaySegment(0, { skipIntro: false });
+      playChime('unfold');
+    }
+
+    function openReplayPicker(rawRoutes, realmCities, tripEntries, mode = '2d') {
       const picker = document.getElementById('replay-picker');
       const list = document.getElementById('replay-picker-list');
       const title = document.getElementById('replay-picker-title');
-      if (!picker || !list) { launchReplayWithRoutes(rawRoutes, realmCities, ''); return; }
+      const launcher = mode === 'globe' ? launchGlobeReplayWithRoutes : launchReplayWithRoutes;
+      if (!picker || !list) { launcher(rawRoutes, realmCities, ''); return; }
       if (!picker.classList.contains('hidden')) { hideReplayPicker(); return; }
 
       title.textContent = state.lang === 'zh' ? '选择要重温的旅程' : (state.lang === 'de' ? 'Reise zum Abspielen wählen' : 'Choose a journey to replay');
@@ -6843,11 +7172,20 @@
         const dStr = formatTripDateRange(tr.tripStart, tr.tripEnd);
         const label = tr.tripRoundTrip ? `${tr.name} 🔁` : tr.name;
         list.appendChild(makeRow('✦', label, dStr ? `📅 ${dStr}` : '', `${tr.routes.length}${legUnit}`, () => {
-          launchReplayWithRoutes(tr.routes, realmCities, tr.name, tr.tripOrigin, tr.tripFirstNext, !!tr.tripRoundTrip);
+          launcher(tr.routes, realmCities, tr.name, tr.tripOrigin, tr.tripFirstNext, !!tr.tripRoundTrip);
         }));
       }
-      const allLabel = state.lang === 'zh' ? '播放全部旅程' : (state.lang === 'de' ? 'Alle Routen abspielen' : 'Replay all routes');
-      list.appendChild(makeRow('🌍', allLabel, '', `${rawRoutes.length}${legUnit}`, () => launchReplayWithRoutes(rawRoutes, realmCities, '')));
+      const allLabel = mode === 'globe'
+        ? (state.lang === 'zh' ? '播放全部跨国航线' : (state.lang === 'de' ? 'Alle Weltrouten abspielen' : 'Replay all global routes'))
+        : (state.lang === 'zh' ? '播放全部旅程' : (state.lang === 'de' ? 'Alle Routen abspielen' : 'Replay all routes'));
+      if (rawRoutes.length) {
+        list.appendChild(makeRow('🌍', allLabel, '', `${rawRoutes.length}${legUnit}`, () => launcher(rawRoutes, realmCities, '')));
+      }
+      picker.classList.toggle('top-16', mode === 'globe');
+      picker.classList.toggle('right-3', mode === 'globe');
+      picker.classList.toggle('bottom-16', mode !== 'globe');
+      picker.classList.toggle('sm:bottom-20', mode !== 'globe');
+      picker.classList.toggle('left-3', mode !== 'globe');
       picker.classList.remove('hidden');
       playChime('soft');
     }
@@ -6872,18 +7210,55 @@
         const only = tripEntries[0];
         launchReplayWithRoutes(only.routes, realmCities, only.name, only.tripOrigin, only.tripFirstNext, !!only.tripRoundTrip);
       } else {
-        openReplayPicker(rawRoutes, realmCities, tripEntries);
+        openReplayPicker(rawRoutes, realmCities, tripEntries, '2d');
+      }
+    }
+
+    function startGlobeReplay() {
+      if (state.replay.active) { stopReplay(); return; }
+      const allCities = getActiveCities();
+      const cityMap = new Map(allCities.map(c => [c.id, c]));
+      const crossRoutes = getCrossCountryRoutes(getActiveRoutes(), allCities).map(x => x.route);
+      // Include all tagged trips that contain at least one cross-country leg (along with their domestic connecting legs like Shanghai -> Haikou!)
+      const allTrips = getAllTripCatalog()
+        .map(tr => ({ ...tr, routes: tr.routes.filter(r => cityMap.has(r.from) && cityMap.has(r.to)) }))
+        .filter(tr => tr.routes.length > 0);
+      const crossTrips = allTrips.filter(tr => tr.routes.some(r => {
+        const c1 = cityMap.get(r.from), c2 = cityMap.get(r.to);
+        return r.realm === 'GLOBAL' || (c1 && c2 && c1.realm !== c2.realm);
+      }));
+      const tripEntries = crossTrips.length ? crossTrips : allTrips;
+
+      if (!crossRoutes.length && !tripEntries.length) {
+        playChime('soft');
+        showToast(state.lang === 'zh' ? '请先在「✈️ 跨国航线」中添加航线，即可在 3D 地球重温旅途' : (state.lang === 'de' ? 'Bitte zuerst eine Weltroute hinzufügen' : 'Add a cross-country route first to replay on the 3D Globe'));
+        return;
+      }
+      const hasUngroupedCross = crossRoutes.some(r => !(r.trip || '').trim());
+      if (tripEntries.length === 0) {
+        launchGlobeReplayWithRoutes(crossRoutes, allCities, '');
+      } else if (tripEntries.length === 1 && !hasUngroupedCross) {
+        const only = tripEntries[0];
+        launchGlobeReplayWithRoutes(only.routes, allCities, only.name, only.tripOrigin, only.tripFirstNext, !!only.tripRoundTrip);
+      } else {
+        openReplayPicker(crossRoutes, allCities, tripEntries, 'globe');
       }
     }
 
     function stopReplay() {
+      const wasGlobe = state.replay.mode === 'globe';
       state.replay.active = false;
+      state.replay.mode = '2d';
       state.replay.phase = null;
       state.replay.tripName = '';
       hideReplayPicker();
       document.getElementById('replay-icon').textContent = '▶';
       document.getElementById('btn-replay').classList.remove('atlas-btn-active');
+      const gIcon = document.getElementById('globe-replay-icon');
+      if (gIcon) gIcon.textContent = '▶';
+      document.getElementById('btn-globe-replay')?.classList.remove('atlas-btn-active');
       document.getElementById('replay-hud')?.classList.add('hidden');
+      if (wasGlobe) state.globe.targetUserZoom = 1.0;
     }
 
     // =========================================================================
@@ -6897,6 +7272,7 @@
     document.getElementById('btn-return-my-planet').addEventListener('click', returnToMyPlanet);
     document.getElementById('btn-close-drawer').addEventListener('click', closeDrawer);
     document.getElementById('btn-replay').addEventListener('click', startReplay);
+    document.getElementById('btn-globe-replay')?.addEventListener('click', startGlobeReplay);
     document.getElementById('btn-replay-hud-stop')?.addEventListener('click', () => { stopReplay(); playChime('soft'); });
     document.getElementById('btn-close-replay-picker')?.addEventListener('click', () => { hideReplayPicker(); playChime('soft'); });
     document.getElementById('btn-fog').addEventListener('click', () => { state.fogEnabled = !state.fogEnabled; document.getElementById('btn-fog').classList.toggle('atlas-btn-active', state.fogEnabled); playChime('soft'); });
