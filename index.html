@@ -2516,13 +2516,13 @@
         ideal = Math.min(zx, zy);
       }
       const minZ = isSmall ? 3.2 : 2.05;
-      const maxZ = isSmall ? 5.2 : 4.6;
+      const maxZ = isSmall ? 12.0 : 10.0;
       return Math.max(minZ, Math.min(maxZ, ideal));
     }
 
     function flyToCity2D(city, targetZoom = null) {
       const z = targetZoom != null
-        ? Math.max(0.7, Math.min(5.6, targetZoom))
+        ? Math.max(0.7, Math.min(18.0, targetZoom))
         : Math.max(state.cam.zoom, computeIdealCityZoom(city, { isSmall: !!city.isSmall }));
       const pr = getActiveRealmProj(); const s = pr.baseScale * z;
       const drawerOffset = (W > 640 && state.selectedCityId) ? -Math.min(168, W * 0.14) : 0;
@@ -4187,7 +4187,7 @@
           const midY = (pts[0].y + pts[1].y) / 2 - H / 2;
           if (lastPinchDist && dist > 10) {
             const factor = dist / lastPinchDist;
-            const newZoom = Math.max(0.55, Math.min(6.0, state.cam.targetZoom * factor));
+            const newZoom = Math.max(0.55, Math.min(20.0, state.cam.targetZoom * factor));
             const ratio = newZoom / state.cam.targetZoom;
             state.cam.targetX = midX - (midX - state.cam.targetX) * ratio;
             state.cam.targetY = midY - (midY - state.cam.targetY) * ratio;
@@ -4446,7 +4446,7 @@
         if (nowTap - lastTouchTap.time < 320 && Math.hypot(mx - lastTouchTap.x, my - lastTouchTap.y) < 40) {
           lastTouchTap.time = 0;
           hideMobileRegionBar();
-          const newZoom = Math.min(4.5, state.cam.targetZoom * 1.75);
+          const newZoom = Math.min(16.0, state.cam.targetZoom * 1.85);
           const ratio = newZoom / state.cam.targetZoom;
           const offX = mx - W / 2, offY = my - H / 2;
           state.cam.targetX = offX - (offX - state.cam.targetX) * ratio;
@@ -4526,7 +4526,7 @@
       if (state.view !== 'realm') return;
       if (state.replay.active) stopReplay();
       const factor = e.deltaY < 0 ? 1.15 : 0.87;
-      const newZoom = Math.max(0.55, Math.min(6.0, state.cam.targetZoom * factor));
+      const newZoom = Math.max(0.55, Math.min(20.0, state.cam.targetZoom * factor));
       const mx = e.clientX - W / 2, my = e.clientY - H / 2;
       const ratio = newZoom / state.cam.targetZoom;
       state.cam.targetX = mx - (mx - state.cam.targetX) * ratio;
@@ -6148,7 +6148,7 @@
       playChime('soft');
       if (state.showSmallTowns) { const b = getActiveCities().find(c => c.id === 'berlin'); if (b && state.activeRealm === 'EU') flyToCity2D(b, 2.2); }
     });
-    document.getElementById('btn-zoom-in').addEventListener('click', () => { state.cam.targetZoom = Math.min(6.0, state.cam.targetZoom * 1.3); });
+    document.getElementById('btn-zoom-in').addEventListener('click', () => { state.cam.targetZoom = Math.min(20.0, state.cam.targetZoom * 1.35); });
     document.getElementById('btn-zoom-out').addEventListener('click', () => { state.cam.targetZoom = Math.max(0.55, state.cam.targetZoom * 0.78); });
     document.getElementById('btn-zoom-reset').addEventListener('click', resetRealmCamera);
 
