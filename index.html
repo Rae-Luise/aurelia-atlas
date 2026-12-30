@@ -198,6 +198,12 @@
         <span id="account-label" class="max-w-[76px] truncate hidden sm:inline" data-i18n="loginBtn">登录</span>
       </button>
 
+      <!-- Cross-Country Flight / Global Routes Button (visible on 3D Globe) -->
+      <button id="btn-open-global-route" class="atlas-glass atlas-btn rounded-full px-2.5 sm:px-3 py-1.5 sm:py-2 text-xs font-medium flex items-center gap-1 cursor-pointer transition-transform active:scale-95" title="跨国航线">
+        <span>✈️</span>
+        <span id="global-route-btn-label" class="hidden md:inline">跨国航线</span>
+      </button>
+
       <!-- Primary Add Button (hidden when visiting a friend's planet in read-only mode) -->
       <button id="btn-open-add-realm" class="rounded-full px-3 sm:px-3.5 py-1.5 sm:py-2 text-xs font-semibold flex items-center gap-1 cursor-pointer shadow-lg transition-transform active:scale-95"
         style="background: var(--accent); color: #16110a;">
@@ -902,6 +908,45 @@
             <button id="btn-batch-clear" class="hidden text-xs px-2.5 py-1.5 rounded-full opacity-70 hover:opacity-100 cursor-pointer transition-opacity" style="color: var(--text-sub);" data-i18n="clearSelection">清空</button>
             <button id="btn-submit-batch" class="rounded-full px-5 py-1.5 text-xs font-semibold cursor-pointer shadow-lg transition-all" style="background: var(--accent); color: #16110a;">✦ 点亮足迹</button>
           </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Cross-Country Routes Modal (3D Globe Flight Arcs) -->
+  <div id="global-route-modal" class="hidden fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/55 backdrop-blur-sm">
+    <div class="atlas-glass rounded-3xl w-full max-w-md max-h-[84vh] flex flex-col overflow-hidden">
+      <div class="px-5 py-3.5 border-b flex items-center justify-between shrink-0" style="border-color: var(--panel-border);">
+        <div class="flex items-center gap-2 min-w-0">
+          <span class="text-base">✈️</span>
+          <h3 id="global-route-modal-title" class="font-serif-atlas text-base font-bold truncate" style="color: var(--text-main);">跨国航线（3D 地球）</h3>
+        </div>
+        <button id="btn-close-global-route" class="atlas-btn w-7 h-7 rounded-full flex items-center justify-center text-xs cursor-pointer shrink-0">✕</button>
+      </div>
+      <div class="p-4 px-5 overflow-y-auto atlas-scroll space-y-3.5">
+        <div id="global-route-need-cities" class="hidden p-3.5 rounded-2xl border text-center text-xs leading-relaxed" style="border-color: var(--panel-border); background: var(--input-bg); color: var(--text-sub);"></div>
+
+        <div id="global-route-form" class="space-y-2.5 p-3 rounded-2xl border" style="border-color: var(--panel-border); background: var(--input-bg);">
+          <div class="grid grid-cols-2 gap-2">
+            <div>
+              <label id="global-route-from-lbl" class="block text-[11px] mb-1" style="color: var(--text-sub);">出发城市</label>
+              <select id="global-route-from" class="atlas-input w-full rounded-xl px-2.5 py-1.5 text-xs cursor-pointer"></select>
+            </div>
+            <div>
+              <label id="global-route-to-lbl" class="block text-[11px] mb-1" style="color: var(--text-sub);">到达城市</label>
+              <select id="global-route-to" class="atlas-input w-full rounded-xl px-2.5 py-1.5 text-xs cursor-pointer"></select>
+            </div>
+          </div>
+          <div id="global-route-modes" class="grid grid-cols-5 gap-1"></div>
+          <div class="flex items-center gap-2">
+            <input id="global-route-duration" type="text" class="atlas-input flex-1 min-w-0 rounded-xl px-3 py-1.5 text-xs" placeholder="路程时间（选填，如 11小时）" />
+            <button id="btn-save-global-route" type="button" class="rounded-full px-4 py-1.5 text-xs font-semibold cursor-pointer shadow-md shrink-0 transition-transform active:scale-95" style="background: var(--accent); color: #16110a;">✦ 添加航线</button>
+          </div>
+        </div>
+
+        <div class="space-y-1.5">
+          <div id="global-routes-list-title" class="text-[11px] font-medium px-0.5" style="color: var(--text-sub);">已添加的跨国航线</div>
+          <div id="global-routes-list" class="space-y-1.5 max-h-52 overflow-y-auto atlas-scroll pr-0.5"></div>
         </div>
       </div>
     </div>
@@ -2938,6 +2983,9 @@
       ctx.strokeStyle = isNight ? 'rgba(160, 205, 255, 0.28)' : 'rgba(128, 92, 50, 0.4)';
       ctx.lineWidth = 1.2; ctx.beginPath(); ctx.arc(cx, cy, R, 0, Math.PI * 2); ctx.stroke();
 
+      // Render Cross-Country (Inter-Realm) 3D Great-Circle Flight Arcs soaring over the planet
+      drawGlobeCrossRoutes(now, isNight, R, cx, cy);
+
       for (const rKey of activeRealms) {
         const foc = getRealmGlobeFocus(rKey);
         const p = project3D(foc.lon, foc.lat, R, cx, cy);
@@ -2956,6 +3004,199 @@
         ctx.fill(); ctx.stroke();
         ctx.fillStyle = isNight ? '#f8d889' : '#8a3e1c';
         ctx.fillText(label, bx, by + 3);
+        ctx.restore();
+      }
+    }
+
+    function getCrossCountryRoutes(routesList, citiesList) {
+      const cityMap = new Map(citiesList.map(c => [c.id, c]));
+      const out = [];
+      for (const r of routesList) {
+        const c1 = cityMap.get(r.from);
+        const c2 = cityMap.get(r.to);
+        if (!c1 || !c2) continue;
+        if (r.realm === 'GLOBAL' || c1.realm !== c2.realm) {
+          out.push({ route: r, c1, c2 });
+        }
+      }
+      return out;
+    }
+
+    function slerpGeoPoint(v1, v2, omega, sinOmega, t) {
+      let vx, vy, vz;
+      if (sinOmega < 1e-4) {
+        vx = v1.x * (1 - t) + v2.x * t;
+        vy = v1.y * (1 - t) + v2.y * t;
+        vz = v1.z * (1 - t) + v2.z * t;
+      } else {
+        const a = Math.sin((1 - t) * omega) / sinOmega;
+        const b = Math.sin(t * omega) / sinOmega;
+        vx = a * v1.x + b * v2.x;
+        vy = a * v1.y + b * v2.y;
+        vz = a * v1.z + b * v2.z;
+      }
+      const len = Math.hypot(vx, vy, vz) || 1;
+      vx /= len; vy /= len; vz /= len;
+      return {
+        lat: Math.asin(Math.max(-1, Math.min(1, vz))) / DEG2RAD,
+        lon: Math.atan2(vy, vx) / DEG2RAD
+      };
+    }
+
+    function drawGlobeCrossRoutes(now, isNight, R, cx, cy) {
+      const activeCities = getActiveCities();
+      const crossList = getCrossCountryRoutes(getActiveRoutes(), activeCities);
+      if (!crossList.length) return;
+
+      const STEPS = 64;
+      const drawnLabels = [];
+
+      for (let idx = 0; idx < crossList.length; idx++) {
+        const { route, c1, c2 } = crossList[idx];
+        const lat1 = c1.lat * DEG2RAD, lon1 = c1.lon * DEG2RAD;
+        const lat2 = c2.lat * DEG2RAD, lon2 = c2.lon * DEG2RAD;
+        const v1 = { x: Math.cos(lat1) * Math.cos(lon1), y: Math.cos(lat1) * Math.sin(lon1), z: Math.sin(lat1) };
+        const v2 = { x: Math.cos(lat2) * Math.cos(lon2), y: Math.cos(lat2) * Math.sin(lon2), z: Math.sin(lat2) };
+        const dot = Math.max(-1, Math.min(1, v1.x * v2.x + v1.y * v2.y + v1.z * v2.z));
+        const omega = Math.acos(dot);
+        if (omega < 1e-4) continue;
+        const sinOmega = Math.sin(omega);
+        const maxAlt = Math.min(0.30, 0.065 + omega * 0.115);
+
+        const primaryMode = getRouteModes(route)[0] || 'plane';
+        const mInfo = getModeInfo(primaryMode);
+        const arcColor = isNight ? (mInfo.colorNight || '#7cc4fa') : (mInfo.colorDay || '#2b5876');
+
+        // Sample elevated 3D great-circle points with true planetary horizon occlusion
+        const pts = [];
+        for (let i = 0; i <= STEPS; i++) {
+          const t = i / STEPS;
+          const g = slerpGeoPoint(v1, v2, omega, sinOmega, t);
+          const alt = maxAlt * Math.sin(Math.PI * t);
+          const p = project3D(g.lon, g.lat, R * (1 + alt), cx, cy);
+          const vis = (p.z > 0) || (Math.hypot(p.x - cx, p.y - cy) > R * 0.992);
+          pts.push({ x: p.x, y: p.y, z: p.z, vis, t });
+        }
+
+        // Split into continuous visible segments
+        const segs = [];
+        let cur = [];
+        for (const pt of pts) {
+          if (pt.vis) {
+            cur.push(pt);
+          } else {
+            if (cur.length >= 2) segs.push(cur);
+            cur = [];
+          }
+        }
+        if (cur.length >= 2) segs.push(cur);
+        if (!segs.length) continue;
+
+        ctx.save();
+        ctx.lineCap = 'round';
+        ctx.lineJoin = 'round';
+
+        // 1. Soft atmospheric glow pass
+        ctx.strokeStyle = arcColor;
+        ctx.globalAlpha = isNight ? 0.24 : 0.22;
+        ctx.lineWidth = 5.2;
+        for (const seg of segs) {
+          ctx.beginPath();
+          ctx.moveTo(seg[0].x, seg[0].y);
+          for (let i = 1; i < seg.length; i++) ctx.lineTo(seg[i].x, seg[i].y);
+          ctx.stroke();
+        }
+
+        // 2. Crisp luminous flight arc pass
+        ctx.globalAlpha = isNight ? 0.92 : 0.88;
+        ctx.lineWidth = 1.9;
+        if (primaryMode === 'plane' || primaryMode === 'ship') ctx.setLineDash([5, 4]);
+        else ctx.setLineDash([]);
+        for (const seg of segs) {
+          ctx.beginPath();
+          ctx.moveTo(seg[0].x, seg[0].y);
+          for (let i = 1; i < seg.length; i++) ctx.lineTo(seg[i].x, seg[i].y);
+          ctx.stroke();
+        }
+        ctx.setLineDash([]);
+
+        // 3. Animated comet trail + gliding transport icon
+        const tAnim = ((now * 0.00015 + idx * 0.29) % 1);
+        const fIdx = tAnim * STEPS;
+        const i0 = Math.min(STEPS - 1, Math.floor(fIdx));
+        const frac = fIdx - i0;
+        const pA = pts[i0], pB = pts[i0 + 1];
+        if (pA && pB && (pA.vis || pB.vis)) {
+          const ax = pA.x + (pB.x - pA.x) * frac;
+          const ay = pA.y + (pB.y - pA.y) * frac;
+
+          // Comet tail (previous 6 samples)
+          for (let k = 1; k <= 6; k++) {
+            const ti = i0 - k;
+            if (ti < 0 || !pts[ti].vis || !pts[ti + 1].vis) break;
+            ctx.strokeStyle = isNight ? '#fff5cc' : arcColor;
+            ctx.globalAlpha = (1 - k / 7) * (isNight ? 0.72 : 0.55);
+            ctx.lineWidth = 2.6 - k * 0.28;
+            ctx.beginPath();
+            ctx.moveTo(pts[ti].x, pts[ti].y);
+            ctx.lineTo(pts[ti + 1].x, pts[ti + 1].y);
+            ctx.stroke();
+          }
+
+          // Starlight halo behind transport icon
+          const aura = ctx.createRadialGradient(ax, ay, 1, ax, ay, 14);
+          if (isNight) {
+            aura.addColorStop(0, 'rgba(255, 248, 214, 0.92)');
+            aura.addColorStop(0.45, 'rgba(124, 196, 250, 0.35)');
+            aura.addColorStop(1, 'rgba(124, 196, 250, 0)');
+          } else {
+            aura.addColorStop(0, 'rgba(255, 250, 238, 0.95)');
+            aura.addColorStop(0.5, 'rgba(43, 88, 118, 0.22)');
+            aura.addColorStop(1, 'rgba(43, 88, 118, 0)');
+          }
+          ctx.globalAlpha = 1;
+          ctx.fillStyle = aura;
+          ctx.beginPath();
+          ctx.arc(ax, ay, 14, 0, Math.PI * 2);
+          ctx.fill();
+
+          // Transport emoji
+          const dx = pB.x - pA.x, dy = pB.y - pA.y;
+          ctx.save();
+          ctx.translate(ax, ay);
+          if (primaryMode === 'plane' && Math.hypot(dx, dy) > 0.2) {
+            ctx.rotate(Math.atan2(dy, dx) + Math.PI / 4);
+          }
+          ctx.font = '14px "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif';
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillText(mInfo.icon, 0, 0);
+          ctx.restore();
+        }
+
+        // 4. Crisp endpoint beacons & subtle city labels
+        for (const ep of [c1, c2]) {
+          const pe = project3D(ep.lon, ep.lat, R, cx, cy);
+          if (pe.z <= 0.14) continue;
+          ctx.globalAlpha = 1;
+          ctx.fillStyle = isNight ? '#fff8df' : '#9c3a1d';
+          ctx.beginPath();
+          ctx.arc(pe.x, pe.y, 3.1, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.strokeStyle = arcColor;
+          ctx.lineWidth = 1.4;
+          ctx.beginPath();
+          ctx.arc(pe.x, pe.y, 5.6, 0, Math.PI * 2);
+          ctx.stroke();
+
+          if (pe.z > 0.28 && !drawnLabels.some(l => Math.hypot(l.x - pe.x, l.y - pe.y) < 38)) {
+            drawnLabels.push({ x: pe.x, y: pe.y });
+            ctx.font = '600 10px "Inter", "PingFang SC", sans-serif';
+            ctx.textAlign = 'center';
+            ctx.fillStyle = isNight ? 'rgba(255, 245, 214, 0.92)' : 'rgba(54, 34, 18, 0.9)';
+            ctx.fillText(getCityName(ep), pe.x, pe.y + 15);
+          }
+        }
         ctx.restore();
       }
     }
@@ -4051,6 +4292,14 @@
       document.getElementById('realm-hud').classList.toggle('hidden', !isRealm);
       document.getElementById('btn-back-globe').classList.toggle('hidden', !isRealm);
       document.getElementById('btn-open-add-realm').classList.toggle('hidden', isRealm || visiting);
+      const grBtn = document.getElementById('btn-open-global-route');
+      if (grBtn) {
+        grBtn.classList.toggle('hidden', isRealm || visiting);
+        const grLbl = state.lang === 'zh' ? '跨国航线' : (state.lang === 'de' ? 'Weltrouten' : 'Global Routes');
+        grBtn.title = grLbl;
+        const grSpan = document.getElementById('global-route-btn-label');
+        if (grSpan) grSpan.textContent = grLbl;
+      }
       document.getElementById('btn-open-add-city').classList.toggle('hidden', !isRealm || visiting);
       document.getElementById('btn-towns').classList.toggle('hidden', state.activeRealm !== 'EU');
       document.getElementById('map-tooltip').classList.add('hidden');
@@ -5244,11 +5493,32 @@
 
           const left = document.createElement('div');
           left.className = 'flex items-center gap-1.5 min-w-0 flex-wrap';
+          const isCross = (r.realm === 'GLOBAL' || other.realm !== city.realm);
           const cityLink = document.createElement('span');
           cityLink.className = 'text-xs font-medium truncate cursor-pointer hover:underline';
-          cityLink.textContent = `↔ ${getCityName(other)}`;
-          cityLink.onclick = () => { openCityDrawer(other.id); flyToCity2D(other); };
+          cityLink.textContent = isCross
+            ? `✈️ ${getRealmFlag(other.realm)} ${getCityName(other)}`
+            : `↔ ${getCityName(other)}`;
+          cityLink.onclick = () => {
+            if (isCross) {
+              closeCityDrawer();
+              returnToGlobeView();
+              focusGlobeOnRoute(city, other);
+            } else {
+              openCityDrawer(other.id);
+              flyToCity2D(other);
+            }
+          };
           left.appendChild(cityLink);
+
+          if (isCross) {
+            const gBadge = document.createElement('span');
+            gBadge.className = 'text-[10px] px-1.5 py-0.5 rounded-full shrink-0 border';
+            gBadge.style.borderColor = 'var(--panel-border)';
+            gBadge.style.color = 'var(--accent)';
+            gBadge.textContent = '🌍 3D';
+            left.appendChild(gBadge);
+          }
 
           const rDate = formatTripDateRange(r.tripStart, r.tripEnd);
           if (rTrip || rDate) {
@@ -7110,11 +7380,35 @@
       refreshTripSuggestions();
       const form = document.getElementById('inline-route-form'), targetSel = document.getElementById('inline-route-target'), modeSel = document.getElementById('inline-route-mode');
       targetSel.innerHTML = '';
-      for (const c of state.myCities.filter(x => x.realm === state.activeRealm && x.id !== state.selectedCityId)) {
-        const opt = document.createElement('option'); opt.value = c.id; opt.textContent = getCityName(c); targetSel.appendChild(opt);
+      const domesticCities = state.myCities.filter(x => x.realm === state.activeRealm && x.id !== state.selectedCityId);
+      const foreignCities = state.myCities.filter(x => x.realm !== state.activeRealm);
+      if (domesticCities.length) {
+        const grp = document.createElement('optgroup');
+        grp.label = `${getRealmFlag(state.activeRealm)} ${getRealmDisplayName(state.activeRealm)}`;
+        for (const c of domesticCities) {
+          const opt = document.createElement('option'); opt.value = c.id; opt.textContent = getCityName(c); grp.appendChild(opt);
+        }
+        targetSel.appendChild(grp);
+      }
+      if (foreignCities.length) {
+        const grp = document.createElement('optgroup');
+        grp.label = state.lang === 'zh' ? '🌍 跨国城市（显示在 3D 地球）' : (state.lang === 'de' ? '🌍 Ausland (auf 3D-Globus)' : '🌍 Cross-Country (3D Globe)');
+        for (const c of foreignCities) {
+          const opt = document.createElement('option');
+          opt.value = c.id;
+          opt.textContent = `${getRealmFlag(c.realm)} ${getCityName(c)} · ${getRealmDisplayName(c.realm)}`;
+          grp.appendChild(opt);
+        }
+        targetSel.appendChild(grp);
       }
       modeSel.innerHTML = '';
       for (const m of TRANSPORT_MODES) { const opt = document.createElement('option'); opt.value = m.id; opt.textContent = `${m.icon} ${getModeLabel(m.id)}`; modeSel.appendChild(opt); }
+      const syncDefaultMode = () => {
+        const selCity = state.myCities.find(x => x.id === targetSel.value);
+        if (selCity && selCity.realm !== state.activeRealm) modeSel.value = 'plane';
+      };
+      targetSel.onchange = syncDefaultMode;
+      syncDefaultMode();
       document.getElementById('inline-route-duration').value = '';
       const tripInp = document.getElementById('inline-route-trip');
       if (tripInp) {
@@ -7135,6 +7429,9 @@
       const tripStart = (document.getElementById('inline-route-trip-start')?.value || '').trim();
       const tripEnd = (document.getElementById('inline-route-trip-end')?.value || '').trim();
       if (!from || !to) return;
+      const toCity = state.myCities.find(x => x.id === to);
+      const isCross = !!(toCity && toCity.realm !== state.activeRealm);
+      const routeRealm = isCross ? 'GLOBAL' : state.activeRealm;
       const ex = state.myRoutes.find(r =>
         ((r.from === from && r.to === to) || (r.from === to && r.to === from)) &&
         ((r.trip || '').trim() === trip) &&
@@ -7142,12 +7439,13 @@
         ((r.tripEnd || '').trim() === tripEnd)
       );
       if (ex) {
+        ex.realm = routeRealm;
         ex.mode = mode;
         ex.modes = [mode];
         if (dur) ex.duration = dur; else delete ex.duration;
         applyTripDatesToRoute(ex, tripStart, tripEnd);
       } else {
-        const nr = { id: 'r_' + Date.now(), realm: state.activeRealm, from, to, mode, modes: [mode] };
+        const nr = { id: 'r_' + Date.now(), realm: routeRealm, from, to, mode, modes: [mode] };
         if (dur) nr.duration = dur;
         if (trip) nr.trip = trip;
         applyTripDatesToRoute(nr, tripStart, tripEnd);
@@ -7155,6 +7453,211 @@
       }
       refreshTripSuggestions();
       saveState(); document.getElementById('inline-route-form').classList.add('hidden'); renderCityDrawer(from); playChime('click');
+      if (isCross) {
+        showToast(state.lang === 'zh' ? '✈️ 已添加跨国航线，返回 3D 地球即可查看' : (state.lang === 'de' ? '✈️ Weltroute gespeichert — auf dem 3D-Globus sichtbar' : '✈️ Global route added — view it on the 3D Globe'));
+      }
+    });
+
+    // ---- Cross-Country Global Routes Modal (3D Globe Flight Arcs) ----
+    let globalRouteSelectedModes = ['plane'];
+
+    function focusGlobeOnRoute(c1, c2) {
+      if (!c1 || !c2) return;
+      const lat1 = c1.lat * DEG2RAD, lon1 = c1.lon * DEG2RAD;
+      const lat2 = c2.lat * DEG2RAD, lon2 = c2.lon * DEG2RAD;
+      const vx = Math.cos(lat1) * Math.cos(lon1) + Math.cos(lat2) * Math.cos(lon2);
+      const vy = Math.cos(lat1) * Math.sin(lon1) + Math.cos(lat2) * Math.sin(lon2);
+      const vz = Math.sin(lat1) + Math.sin(lat2);
+      const len = Math.hypot(vx, vy, vz);
+      if (len > 1e-4) {
+        const midLat = Math.asin(Math.max(-1, Math.min(1, vz / len))) / DEG2RAD;
+        const midLon = Math.atan2(vy, vx) / DEG2RAD;
+        state.globe.targetRotLon = midLon;
+        state.globe.targetRotLat = Math.max(-55, Math.min(55, midLat));
+        state.globe.velLon = 0; state.globe.velLat = 0;
+      }
+    }
+
+    function populateGlobalCitySelect(selectEl, preferredRealm = null) {
+      selectEl.innerHTML = '';
+      const byRealm = new Map();
+      for (const c of state.myCities) {
+        if (!byRealm.has(c.realm)) byRealm.set(c.realm, []);
+        byRealm.get(c.realm).push(c);
+      }
+      let firstMatchId = null;
+      for (const [rKey, list] of byRealm.entries()) {
+        const grp = document.createElement('optgroup');
+        grp.label = `${getRealmFlag(rKey)} ${getRealmDisplayName(rKey)}`;
+        for (const c of list) {
+          const opt = document.createElement('option');
+          opt.value = c.id;
+          opt.textContent = `${getRealmFlag(rKey)} ${getCityName(c)}`;
+          grp.appendChild(opt);
+          if (preferredRealm && rKey === preferredRealm && !firstMatchId) firstMatchId = c.id;
+        }
+        selectEl.appendChild(grp);
+      }
+      if (firstMatchId) selectEl.value = firstMatchId;
+    }
+
+    function renderGlobalRouteModes() {
+      const box = document.getElementById('global-route-modes');
+      if (!box) return;
+      box.innerHTML = '';
+      for (const m of TRANSPORT_MODES) {
+        const active = globalRouteSelectedModes.includes(m.id);
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'rounded-xl py-1.5 text-[11px] font-medium flex flex-col items-center justify-center gap-0.5 cursor-pointer border transition-all';
+        btn.style.borderColor = active ? 'var(--accent)' : 'var(--panel-border)';
+        btn.style.background = active ? 'var(--accent-soft)' : 'transparent';
+        btn.style.color = active ? 'var(--accent)' : 'var(--text-sub)';
+        btn.innerHTML = `<span class="text-sm leading-none">${m.icon}</span><span class="truncate max-w-full px-0.5">${getModeLabel(m.id)}</span>`;
+        btn.onclick = () => {
+          const idx = globalRouteSelectedModes.indexOf(m.id);
+          if (idx >= 0) {
+            if (globalRouteSelectedModes.length > 1) globalRouteSelectedModes.splice(idx, 1);
+          } else {
+            globalRouteSelectedModes.push(m.id);
+          }
+          renderGlobalRouteModes();
+        };
+        box.appendChild(btn);
+      }
+    }
+
+    function renderGlobalRoutesList() {
+      const box = document.getElementById('global-routes-list');
+      if (!box) return;
+      box.innerHTML = '';
+      const cross = getCrossCountryRoutes(state.myRoutes, state.myCities);
+      if (!cross.length) {
+        box.innerHTML = `<p class="text-xs opacity-60 text-center py-4">${
+          state.lang === 'zh' ? '暂无跨国航线 · 选好两个不同国家的城市即可在 3D 地球绘出飞行弧线'
+          : (state.lang === 'de' ? 'Noch keine Weltrouten · Verbinde zwei Städte in verschiedenen Ländern'
+          : 'No cross-country routes yet · Connect cities in two different countries to draw a 3D arc')
+        }</p>`;
+        return;
+      }
+      for (const { route, c1, c2 } of cross) {
+        const row = document.createElement('div');
+        row.className = 'flex items-center justify-between gap-2 px-3 py-2 rounded-xl border';
+        row.style.borderColor = 'var(--panel-border)';
+        row.style.background = 'var(--input-bg)';
+
+        const left = document.createElement('button');
+        left.type = 'button';
+        left.className = 'min-w-0 flex-1 text-left cursor-pointer';
+        const durTxt = (route.duration || '').trim();
+        const line1 = document.createElement('div');
+        line1.className = 'text-xs font-medium truncate';
+        line1.style.color = 'var(--text-main)';
+        line1.textContent = `${getRealmFlag(c1.realm)} ${getCityName(c1)} ⟶ ${getRealmFlag(c2.realm)} ${getCityName(c2)}`;
+        const line2 = document.createElement('div');
+        line2.className = 'text-[11px] opacity-70 truncate mt-0.5';
+        line2.textContent = `${getRouteIconsText(route)} ${getRouteLabelsText(route)}${durTxt ? ' · ' + durTxt : ''}`;
+        left.appendChild(line1);
+        left.appendChild(line2);
+        left.onclick = () => {
+          focusGlobeOnRoute(c1, c2);
+          document.getElementById('global-route-modal').classList.add('hidden');
+        };
+
+        const actions = document.createElement('div');
+        actions.className = 'flex items-center gap-1 shrink-0';
+
+        const flipBtn = document.createElement('button');
+        flipBtn.type = 'button';
+        flipBtn.className = 'atlas-btn w-6 h-6 rounded-full text-xs flex items-center justify-center cursor-pointer';
+        flipBtn.title = state.lang === 'zh' ? '反转航向' : (state.lang === 'de' ? 'Richtung umkehren' : 'Flip direction');
+        flipBtn.textContent = '⇄';
+        flipBtn.onclick = () => {
+          const tmp = route.from; route.from = route.to; route.to = tmp;
+          saveState(); playChime('soft'); renderGlobalRoutesList();
+        };
+
+        const delBtn = document.createElement('button');
+        delBtn.type = 'button';
+        delBtn.className = 'w-6 h-6 rounded-full text-xs opacity-60 hover:opacity-100 hover:text-red-400 flex items-center justify-center cursor-pointer';
+        delBtn.textContent = '✕';
+        delBtn.onclick = () => {
+          state.myRoutes = state.myRoutes.filter(x => x.id !== route.id);
+          saveState(); playChime('soft'); renderGlobalRoutesList();
+        };
+
+        actions.appendChild(flipBtn);
+        actions.appendChild(delBtn);
+        row.appendChild(left);
+        row.appendChild(actions);
+        box.appendChild(row);
+      }
+    }
+
+    function openGlobalRouteModal() {
+      const zh = state.lang === 'zh', de = state.lang === 'de';
+      document.getElementById('global-route-modal-title').textContent = zh ? '跨国航线（3D 地球）' : (de ? 'Weltrouten (3D-Globus)' : 'Cross-Country Routes (3D Globe)');
+      document.getElementById('global-route-from-lbl').textContent = zh ? '出发城市' : (de ? 'Startstadt' : 'From City');
+      document.getElementById('global-route-to-lbl').textContent = zh ? '到达城市' : (de ? 'Zielstadt' : 'To City');
+      document.getElementById('global-route-duration').placeholder = zh ? '路程时间（选填，如 11小时）' : (de ? 'Reisezeit (optional, z. B. 11 Std.)' : 'Duration (optional, e.g. 11h)');
+      document.getElementById('btn-save-global-route').textContent = zh ? '✦ 添加航线' : (de ? '✦ Route hinzufügen' : '✦ Add Route');
+      document.getElementById('global-routes-list-title').textContent = zh ? '已添加的跨国航线（点击可定位 3D 弧线）' : (de ? 'Gespeicherte Weltrouten' : 'Saved Cross-Country Routes');
+
+      const realmsWithCities = [...new Set(state.myCities.map(c => c.realm))];
+      const needEl = document.getElementById('global-route-need-cities');
+      const formEl = document.getElementById('global-route-form');
+      if (realmsWithCities.length < 2) {
+        needEl.classList.remove('hidden');
+        needEl.textContent = zh
+          ? '请先在至少两个不同国家点亮城市（例如先进入中国点亮上海，再进入另一个国家点亮目的地城市），即可在此连接 3D 跨国航线。'
+          : (de
+            ? 'Bitte markiere zuerst Städte in mindestens zwei verschiedenen Ländern, um eine 3D-Weltroute zu verbinden.'
+            : 'Please illuminate cities in at least two different countries first, then connect them here as 3D global flight arcs.');
+        formEl.classList.add('hidden');
+      } else {
+        needEl.classList.add('hidden');
+        formEl.classList.remove('hidden');
+        const fromSel = document.getElementById('global-route-from');
+        const toSel = document.getElementById('global-route-to');
+        populateGlobalCitySelect(fromSel, realmsWithCities[0]);
+        populateGlobalCitySelect(toSel, realmsWithCities[1]);
+        globalRouteSelectedModes = ['plane'];
+        renderGlobalRouteModes();
+        document.getElementById('global-route-duration').value = '';
+      }
+      renderGlobalRoutesList();
+      document.getElementById('global-route-modal').classList.remove('hidden');
+    }
+
+    document.getElementById('btn-open-global-route')?.addEventListener('click', openGlobalRouteModal);
+    document.getElementById('btn-close-global-route')?.addEventListener('click', () => document.getElementById('global-route-modal').classList.add('hidden'));
+    document.getElementById('global-route-modal')?.addEventListener('click', (e) => {
+      if (e.target.id === 'global-route-modal') e.target.classList.add('hidden');
+    });
+    document.getElementById('btn-save-global-route')?.addEventListener('click', () => {
+      const from = document.getElementById('global-route-from').value;
+      const to = document.getElementById('global-route-to').value;
+      const dur = document.getElementById('global-route-duration').value.trim();
+      const c1 = state.myCities.find(x => x.id === from);
+      const c2 = state.myCities.find(x => x.id === to);
+      if (!c1 || !c2 || from === to) {
+        showToast(state.lang === 'zh' ? '请选择两个不同的城市' : (state.lang === 'de' ? 'Bitte zwei verschiedene Städte wählen' : 'Please select two different cities'));
+        return;
+      }
+      if (c1.realm === c2.realm) {
+        showToast(state.lang === 'zh' ? '同国家内的路线请在 2D 地图中添加，这里仅用于跨国航线' : (state.lang === 'de' ? 'Inlandsrouten bitte auf der 2D-Karte hinzufügen' : 'Domestic routes belong on the 2D map — pick two different countries here'));
+        return;
+      }
+      const modes = globalRouteSelectedModes.length ? [...globalRouteSelectedModes] : ['plane'];
+      const nr = { id: 'r_' + Date.now(), realm: 'GLOBAL', from, to, mode: modes[0], modes };
+      if (dur) nr.duration = dur;
+      state.myRoutes.push(nr);
+      saveState();
+      playChime('unlock');
+      focusGlobeOnRoute(c1, c2);
+      document.getElementById('global-route-duration').value = '';
+      renderGlobalRoutesList();
+      showToast(state.lang === 'zh' ? `✈️ 已在 3D 地球绘出：${getCityName(c1)} ⟶ ${getCityName(c2)}` : `✈️ 3D Arc: ${getCityName(c1)} ⟶ ${getCityName(c2)}`);
     });
 
     // Unified Illuminate Cities Modal
