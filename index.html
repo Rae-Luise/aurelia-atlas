@@ -422,10 +422,10 @@
       <div>
         <label class="block text-xs font-medium mb-1.5" style="color: var(--text-main);" data-i18n="addFriendLabel">添加旅人好友</label>
         <div class="flex gap-2">
-          <input id="input-friend-code" type="text" class="atlas-input flex-1 rounded-xl px-3 py-2 text-xs" data-i18n-placeholder="friendCodePlaceholder" placeholder="输入邀请码 (如 ATLAS-NOVA) 或邮箱..." />
+          <input id="input-friend-code" type="text" class="atlas-input flex-1 rounded-xl px-3 py-2 text-xs" data-i18n-placeholder="friendCodePlaceholder" placeholder="输入好友专属邀请码 (如 ATLAS-XXXX)" />
           <button id="btn-send-friend-req" class="rounded-xl px-3.5 py-2 text-xs font-semibold cursor-pointer shrink-0" style="background: var(--accent); color: #16110a;" data-i18n="addFriendBtn">添加</button>
         </div>
-        <p class="text-[11px] mt-1" style="color: var(--text-sub);" data-i18n="demoFriendHint">试试输入测试码 ATLAS-NOVA 添加新好友并参观她的星球</p>
+        <p class="text-[11px] mt-1" style="color: var(--text-sub);" data-i18n="demoFriendHint">输入好友在「账号」里生成的专属邀请码，对方同意后即可互相造访星球</p>
       </div>
 
       <!-- Incoming Friend Requests -->
@@ -961,7 +961,9 @@
         privacyDescPublic: '公开漫游模式：朋友无需登录，拿到你的分享链接即可直接欣赏你的星球。',
         addFriendLabel: '添加旅人好友',
         addFriendBtn: '添加',
-        demoFriendHint: '体验提示：输入测试码 ATLAS-NOVA 即可添加新好友 Nova 并参观她的星球',
+        demoFriendHint: '输入好友在账号页生成的专属邀请码，对方同意后即可互相造访星球',
+        emptyFriendsText: '还没有好友。复制你的专属邀请码发给朋友，或输入对方的邀请码添加真实好友。',
+        cloudSyncError: '⚠️ 云端同步受限（{msg}），请确认已在 Supabase 执行建表与授权 SQL',
         pendingRequestsTitle: '待处理好友申请',
         myFriendsListTitle: '好友星球列表',
         visitPlanetBtn: '🚀 造访星球',
@@ -1020,7 +1022,7 @@
         toastReturnedHome: '✦ 已返回我的星球',
         toastFriendAdded: '✦ 已添加好友 {name}，现在可以造访对方的星球啦！',
         toastFriendAccepted: '✦ 已通过 {name} 的好友申请！',
-        toastFriendNotFound: '未找到该邀请码（可试试测试码 ATLAS-NOVA）',
+        toastFriendNotFound: '未找到该邀请码对应的用户，请核对后再试',
         toastLoggedIn: '✦ 欢迎回来，{name}！云端星图已就绪',
         toastLoggedOut: '已退出登录（本地足迹仍已保留）',
         toastPrivacyChanged: '✦ 隐私权限已更新：{mode}',
@@ -1120,7 +1122,9 @@
         privacyDescPublic: 'Public roam: anyone with your share link can view your planet without signing in.',
         addFriendLabel: 'Add Traveler Friend',
         addFriendBtn: 'Add',
-        demoFriendHint: 'Try demo invite code ATLAS-NOVA to add Nova and visit her planet!',
+        demoFriendHint: 'Enter a friend’s invite code from their Account page to connect planets.',
+        emptyFriendsText: 'No friends yet. Share your invite code or enter a friend’s code above to connect.',
+        cloudSyncError: '⚠️ Cloud sync failed ({msg}). Please ensure SQL schema & GRANTs are applied in Supabase.',
         pendingRequestsTitle: 'Pending Friend Requests',
         myFriendsListTitle: 'Friends’ Planets',
         visitPlanetBtn: '🚀 Visit Planet',
@@ -1179,7 +1183,7 @@
         toastReturnedHome: '✦ Returned to your planet',
         toastFriendAdded: '✦ Added {name}! You can now visit their planet.',
         toastFriendAccepted: '✦ Accepted {name} as a friend!',
-        toastFriendNotFound: 'Invite code not found (try demo code ATLAS-NOVA)',
+        toastFriendNotFound: 'No user found with that invite code',
         toastLoggedIn: '✦ Welcome back, {name}!',
         toastLoggedOut: 'Signed out (local data kept)',
         toastPrivacyChanged: '✦ Visibility updated: {mode}',
@@ -1279,7 +1283,9 @@
         privacyDescPublic: 'Öffentlich: Jeder mit deinem Link kann deinen Planeten ohne Login ansehen.',
         addFriendLabel: 'Reisefreund hinzufügen',
         addFriendBtn: 'Hinzufügen',
-        demoFriendHint: 'Teste den Demo-Code ATLAS-NOVA, um Nova hinzuzufügen!',
+        demoFriendHint: 'Gib den Einladungscode eines Freundes ein, um Planeten zu verbinden.',
+        emptyFriendsText: 'Noch keine Freunde. Teile deinen Code oder gib oben den Code eines Freundes ein.',
+        cloudSyncError: '⚠️ Cloud-Sync fehlgeschlagen ({msg}). Bitte SQL-Berechtigungen in Supabase prüfen.',
         pendingRequestsTitle: 'Offene Freundschaftsanfragen',
         myFriendsListTitle: 'Planeten deiner Freunde',
         visitPlanetBtn: '🚀 Besuchen',
@@ -1338,7 +1344,7 @@
         toastReturnedHome: '✦ Zurück auf deinem Planeten',
         toastFriendAdded: '✦ {name} hinzugefügt!',
         toastFriendAccepted: '✦ Anfrage von {name} angenommen!',
-        toastFriendNotFound: 'Code nicht gefunden (teste ATLAS-NOVA)',
+        toastFriendNotFound: 'Kein Konto mit diesem Einladungscode gefunden',
         toastLoggedIn: '✦ Willkommen zurück, {name}!',
         toastLoggedOut: 'Abgemeldet',
         toastPrivacyChanged: '✦ Sichtbarkeit: {mode}',
@@ -1611,101 +1617,7 @@
       { id: 'r9', realm: 'RU', from: 'moscow', to: 'voronezh', mode: 'train' },
     ];
 
-    // Interactive Friends Galaxy (Demo Planets ready to warp to right now!)
-    const DEMO_FRIENDS_INITIAL = [
-      {
-        id: 'friend_luna', code: 'ATLAS-LUNA', name: '林夏 · Luna', avatar: '夏',
-        bio: { zh: '欧铁与京都红叶收集者', en: 'Euro-rail & Kyoto autumn chaser', de: 'Zugreisende & Kyoto-Liebhaberin' },
-        privacy: 'friends',
-        unlockedRealms: ['EU', 'JP', 'CH'],
-        cities: [
-          { id: 'fl_paris', realm: 'EU', names: { zh: '巴黎', en: 'Paris', de: 'Paris' }, country: 'France', code: 'FR', lat: 48.8566, lon: 2.3522, isHome: true, date: '2025-04', note: { zh: '塞纳河左岸的旧书摊与傍晚亮灯的埃菲尔铁塔。', en: 'Seine bookstalls and Eiffel Tower twilight.', de: 'Seine-Ufer und Eiffelturm bei Abendlicht.' }, revealRadius: 1 },
-          { id: 'fl_amsterdam', realm: 'EU', names: { zh: '阿姆斯特丹', en: 'Amsterdam', de: 'Amsterdam' }, country: 'Netherlands', code: 'NL', lat: 52.3676, lon: 4.9041, date: '2025-04', note: { zh: '运河单车与梵高博物馆的向日葵。', en: 'Canals and sunflowers.', de: 'Grachten und Van Gogh.' }, revealRadius: 1 },
-          { id: 'fl_venice', realm: 'EU', names: { zh: '威尼斯', en: 'Venice', de: 'Venedig' }, country: 'Italy', code: 'IT', lat: 45.4408, lon: 12.3155, date: '2025-05', note: { zh: '清晨无人的圣马可广场和贡多拉水声。', en: 'Quiet dawn in Piazza San Marco.', de: 'Stiller Morgen am Markusplatz.' }, revealRadius: 1 },
-          { id: 'fl_rome', realm: 'EU', names: { zh: '罗马', en: 'Rome', de: 'Rom' }, country: 'Italy', code: 'IT', lat: 41.9028, lon: 12.4964, date: '2025-05', note: { zh: '橘子园的落日与永恒之城的晚风。', en: 'Sunset at the Orange Garden.', de: 'Sonnenuntergang über Rom.' }, revealRadius: 1 },
-          { id: 'fl_barcelona', realm: 'EU', names: { zh: '巴塞罗那', en: 'Barcelona', de: 'Barcelona' }, country: 'Spain', code: 'ES', lat: 41.3874, lon: 2.1686, date: '2025-06', note: { zh: '圣家堂彩窗洒满大厅的午后。', en: 'Stained glass light inside Sagrada Família.', de: 'Lichtspiele in der Sagrada Família.' }, revealRadius: 1 },
-          { id: 'fl_tokyo', realm: 'JP', names: { zh: '东京', en: 'Tokyo', de: 'Tokio' }, country: 'Japan', code: 'JP', lat: 35.6762, lon: 139.6503, isHome: true, date: '2025-11', note: { zh: '涉谷夜雨与明治神宫清晨的鸟鸣。', en: 'Neon rain and quiet cedar shrines.', de: 'Nachtlichter und stille Schreine.' }, revealRadius: 1 },
-          { id: 'fl_kyoto', realm: 'JP', names: { zh: '京都', en: 'Kyoto', de: 'Kyōto' }, country: 'Japan', code: 'JP', lat: 35.0116, lon: 135.7681, date: '2025-11', note: { zh: '岚山渡月桥与永观堂的漫天红叶。', en: 'Maple leaves along Arashiyama.', de: 'Herbstlaub in Arashiyama.' }, revealRadius: 1 },
-          { id: 'fl_sapporo', realm: 'JP', names: { zh: '札幌', en: 'Sapporo', de: 'Sapporo' }, country: 'Japan', code: 'JP', lat: 43.0618, lon: 141.3545, date: '2026-01', note: { zh: '小樽运河的冬雪与热腾腾的汤咖喱。', en: 'Winter snow in Hokkaido.', de: 'Winterschnee auf Hokkaido.' }, revealRadius: 1 },
-          { id: 'fl_zurich', realm: 'CH', names: { zh: '苏黎世', en: 'Zurich', de: 'Zürich' }, country: 'Switzerland', code: 'CH', lat: 47.3769, lon: 8.5417, isHome: true, date: '2025-08', note: { zh: '苏黎世湖畔天鹅与阿尔卑斯远峰。', en: 'Lake Zurich swans and Alpine skyline.', de: 'Zürichsee und Alpenblick.' }, revealRadius: 1 },
-          { id: 'fl_interlaken', realm: 'CH', names: { zh: '因特拉肯', en: 'Interlaken', de: 'Interlaken' }, country: 'Switzerland', code: 'CH', lat: 46.6863, lon: 7.8632, date: '2025-08', note: { zh: '少女峰雪顶与齿轮小火车。', en: 'Jungfraujoch mountain railway.', de: 'Zahnradbahn zum Jungfraujoch.' }, revealRadius: 1 },
-        ],
-        routes: [
-          { id: 'fr1', realm: 'EU', from: 'fl_paris', to: 'fl_amsterdam', mode: 'train' },
-          { id: 'fr2', realm: 'EU', from: 'fl_paris', to: 'fl_venice', mode: 'plane' },
-          { id: 'fr3', realm: 'EU', from: 'fl_venice', to: 'fl_rome', mode: 'train' },
-          { id: 'fr4', realm: 'EU', from: 'fl_rome', to: 'fl_barcelona', mode: 'ferry' },
-          { id: 'fr5', realm: 'JP', from: 'fl_tokyo', to: 'fl_kyoto', mode: 'train' },
-          { id: 'fr6', realm: 'JP', from: 'fl_tokyo', to: 'fl_sapporo', mode: 'plane' },
-          { id: 'fr7', realm: 'CH', from: 'fl_zurich', to: 'fl_interlaken', mode: 'train' },
-        ],
-      },
-      {
-        id: 'friend_lukas', code: 'ATLAS-LUKE', name: '马克 · Lukas', avatar: '马',
-        bio: { zh: '美食地图与海岛漫游家', en: 'Culinary traveler & island hopper', de: 'Kulinarik- und Inselentdecker' },
-        privacy: 'public',
-        unlockedRealms: ['CN', 'TH', 'GB'],
-        cities: [
-          { id: 'fk_bj', realm: 'CN', names: { zh: '北京', en: 'Beijing', de: 'Peking' }, country: 'China', code: 'CN', lat: 39.9042, lon: 116.4074, isHome: true, date: '2025-10', note: { zh: '胡同秋日银杏与景山落日。', en: 'Autumn ginkgo hutongs and Jingshan sunset.', de: 'Herbstliche Hutongs in Peking.' }, revealRadius: 1 },
-          { id: 'fk_sh', realm: 'CN', names: { zh: '上海', en: 'Shanghai', de: 'Shanghai' }, country: 'China', code: 'CN', lat: 31.2304, lon: 121.4737, date: '2025-10', note: { zh: '梧桐区咖啡与黄浦江晚风。', en: 'Plane-tree cafes and Bund skyline.', de: 'Cafés und Skyline am Bund.' }, revealRadius: 1 },
-          { id: 'fk_cd', realm: 'CN', names: { zh: '成都', en: 'Chengdu', de: 'Chengdu' }, country: 'China', code: 'CN', lat: 30.5728, lon: 104.0668, date: '2025-11', note: { zh: '人民公园盖碗茶与沸腾老火锅。', en: 'Teahouses and Sichuan hotpot.', de: 'Teehäuser und Sichuan-Küche.' }, revealRadius: 1 },
-          { id: 'fk_tp', realm: 'CN', names: { zh: '台北', en: 'Taipei', de: 'Taipeh' }, country: 'China', code: 'CN', lat: 25.0330, lon: 121.5654, date: '2025-12', note: { zh: '九份山城灯火与夜市烟火气。', en: 'Jiufen lanterns and night markets.', de: 'Laternen in Jiufen und Nachtmärkte.' }, revealRadius: 1 },
-          { id: 'fk_sy', realm: 'CN', names: { zh: '三亚', en: 'Sanya', de: 'Sanya' }, country: 'China', code: 'CN', lat: 18.2528, lon: 109.5120, date: '2026-01', note: { zh: '椰林海湾的暖冬日落。', en: 'Warm winter waves and palms.', de: 'Warmer Winter am Südchinesischen Meer.' }, revealRadius: 1 },
-          { id: 'fk_bkk', realm: 'TH', names: { zh: '曼谷', en: 'Bangkok', de: 'Bangkok' }, country: 'Thailand', code: 'TH', lat: 13.7563, lon: 100.5018, isHome: true, date: '2025-02', note: { zh: '湄南河游船与郑王庙日落。', en: 'Chao Phraya ferry and Wat Arun.', de: 'Chao Phraya und Wat Arun.' }, revealRadius: 1 },
-          { id: 'fk_cm', realm: 'TH', names: { zh: '清迈', en: 'Chiang Mai', de: 'Chiang Mai' }, country: 'Thailand', code: 'TH', lat: 18.7883, lon: 98.9853, date: '2025-02', note: { zh: '宁曼路手作与古城慢生活。', en: 'Old city temples and slow cafés.', de: 'Tempel und entspannte Cafés.' }, revealRadius: 1 },
-          { id: 'fk_ldn', realm: 'GB', names: { zh: '伦敦', en: 'London', de: 'London' }, country: 'United Kingdom', code: 'GB', lat: 51.5074, lon: -0.1278, isHome: true, date: '2024-09', note: { zh: '泰晤士河畔薄雾与大英博物馆。', en: 'Thames mist and British Museum.', de: 'Themse und British Museum.' }, revealRadius: 1 },
-          { id: 'fk_edi', realm: 'GB', names: { zh: '爱丁堡', en: 'Edinburgh', de: 'Edinburgh' }, country: 'United Kingdom', code: 'GB', lat: 55.9533, lon: -3.1883, date: '2024-09', note: { zh: '卡尔顿山俯瞰中世纪石城。', en: 'Calton Hill over medieval spires.', de: 'Blick vom Calton Hill.' }, revealRadius: 1 },
-        ],
-        routes: [
-          { id: 'fkr1', realm: 'CN', from: 'fk_bj', to: 'fk_sh', mode: 'train' },
-          { id: 'fkr2', realm: 'CN', from: 'fk_sh', to: 'fk_cd', mode: 'plane' },
-          { id: 'fkr3', realm: 'CN', from: 'fk_sh', to: 'fk_tp', mode: 'plane' },
-          { id: 'fkr4', realm: 'CN', from: 'fk_cd', to: 'fk_sy', mode: 'plane' },
-          { id: 'fkr5', realm: 'TH', from: 'fk_bkk', to: 'fk_cm', mode: 'train' },
-          { id: 'fkr6', realm: 'GB', from: 'fk_ldn', to: 'fk_edi', mode: 'train' },
-        ],
-      },
-      {
-        id: 'friend_sora', code: 'ATLAS-SORA', name: '清禾 · Sora', avatar: '禾',
-        bio: { zh: '目前开启了私密隐身模式', en: 'Currently in private stealth mode', de: 'Derzeit im Privatmodus' },
-        privacy: 'private',
-        unlockedRealms: ['EU'], cities: [], routes: [],
-      }
-    ];
-
-    const DEMO_PENDING_REQUESTS = [
-      {
-        id: 'friend_milo', code: 'ATLAS-MILO', name: '米洛 · Milo', avatar: '米',
-        bio: { zh: '新西兰南岛自驾摄影师', en: 'New Zealand road-tripper', de: 'Neuseeland-Roadtripper' },
-        privacy: 'friends',
-        unlockedRealms: ['NZ', 'AU'],
-        cities: [
-          { id: 'fm_akl', realm: 'NZ', names: { zh: '奥克兰', en: 'Auckland', de: 'Auckland' }, country: 'New Zealand', code: 'NZ', lat: -36.8485, lon: 174.7633, isHome: true, date: '2025-03', note: { zh: '千帆之都的海风。', en: 'City of Sails.', de: 'Stadt der Segel.' }, revealRadius: 1 },
-          { id: 'fm_qt', realm: 'NZ', names: { zh: '皇后镇', en: 'Queenstown', de: 'Queenstown' }, country: 'New Zealand', code: 'NZ', lat: -45.0312, lon: 168.6626, date: '2025-03', note: { zh: '瓦卡蒂普湖与南阿尔卑斯雪山。', en: 'Lake Wakatipu & Southern Alps.', de: 'Lake Wakatipu & Südalpen.' }, revealRadius: 1 },
-          { id: 'fm_syd', realm: 'AU', names: { zh: '悉尼', en: 'Sydney', de: 'Sydney' }, country: 'Australia', code: 'AU', lat: -33.8688, lon: 151.2093, isHome: true, date: '2025-03', note: { zh: '海港大桥与歌剧院日落。', en: 'Harbour Bridge & Opera House.', de: 'Sydney Harbour bei Sonnenuntergang.' }, revealRadius: 1 },
-        ],
-        routes: [{ id: 'fmr1', realm: 'NZ', from: 'fm_akl', to: 'fm_qt', mode: 'car' }],
-      }
-    ];
-
-    const DEMO_DISCOVERABLE_USERS = {
-      'ATLAS-NOVA': {
-        id: 'friend_nova', code: 'ATLAS-NOVA', name: '星诺 · Nova', avatar: '诺',
-        bio: { zh: '北美公路与极光追寻者', en: 'North America & Iceland aurora hunter', de: 'Nordamerika- & Polarlicht-Jägerin' },
-        privacy: 'public',
-        unlockedRealms: ['US', 'IS'],
-        cities: [
-          { id: 'fn_ny', realm: 'US', names: { zh: '纽约', en: 'New York', de: 'New York' }, country: 'United States', code: 'US', lat: 40.7128, lon: -74.0060, isHome: true, date: '2025-07', note: { zh: '布鲁克林大桥暮色与百老汇灯海。', en: 'Brooklyn Bridge twilight.', de: 'Brooklyn Bridge bei Dämmerung.' }, revealRadius: 1 },
-          { id: 'fn_sf', realm: 'US', names: { zh: '旧金山', en: 'San Francisco', de: 'San Francisco' }, country: 'United States', code: 'US', lat: 37.7749, lon: -122.4194, date: '2025-07', note: { zh: '金门大桥云雾与叮当车。', en: 'Golden Gate fog & cable cars.', de: 'Golden Gate im Nebel.' }, revealRadius: 1 },
-          { id: 'fn_sea', realm: 'US', names: { zh: '西雅图', en: 'Seattle', de: 'Seattle' }, country: 'United States', code: 'US', lat: 47.6062, lon: -122.3321, date: '2025-08', note: { zh: '派克市场与雷尼尔雪山远影。', en: 'Pike Place & Mount Rainier.', de: 'Pike Place & Mount Rainier.' }, revealRadius: 1 },
-          { id: 'fn_rk', realm: 'IS', names: { zh: '雷克雅未克', en: 'Reykjavík', de: 'Reykjavík' }, country: 'Iceland', code: 'IS', lat: 64.1466, lon: -21.9426, isHome: true, date: '2025-12', note: { zh: '黑沙滩与舞动天际的绿色极光。', en: 'Black sand beaches & Northern Lights.', de: 'Schwarze Strände & Polarlichter.' }, revealRadius: 1 },
-        ],
-        routes: [
-          { id: 'fnr1', realm: 'US', from: 'fn_ny', to: 'fn_sf', mode: 'plane' },
-          { id: 'fnr2', realm: 'US', from: 'fn_sf', to: 'fn_sea', mode: 'car' },
-        ],
-      }
-    };
+    // Real Cloud Friends Only — loaded directly from Supabase friendships & profiles tables
 
     // =========================================================================
     // 4. STATE, DUAL-MODE PERSISTENCE & ACTIVE PLANET RESOLVER (MY vs FRIEND)
@@ -1827,12 +1739,13 @@
       cloudSyncTimer = setTimeout(() => { syncToCloudNow(); }, 600);
     }
 
+    let lastCloudError = '';
     async function syncToCloudNow() {
       if (!sb || !state.user || !state.user.id || state.user.id.startsWith('u_')) return;
       const uid = state.user.id;
       const firstCh = Array.from(state.user.name || '✦')[0].toUpperCase();
       try {
-        await sb.from('profiles').upsert({
+        const { error: pErr } = await sb.from('profiles').upsert({
           id: uid,
           display_name: state.user.name || '旅人',
           avatar: firstCh,
@@ -1842,17 +1755,44 @@
           onboarding_completed: !!state.onboardingDone,
           updated_at: new Date().toISOString()
         }, { onConflict: 'id' });
-        await sb.from('user_atlases').upsert({
+        if (pErr) throw pErr;
+
+        const { error: aErr } = await sb.from('user_atlases').upsert({
           user_id: uid,
           active_realms: state.myRealms || [],
           cities: state.myCities || [],
           routes: state.myRoutes || [],
           updated_at: new Date().toISOString()
         }, { onConflict: 'user_id' });
+        if (aErr) throw aErr;
+
+        lastCloudError = '';
+        const badge = document.getElementById('profile-sync-badge');
+        if (badge) badge.textContent = `${t('syncModeCloud')} · ${new Date().toTimeString().slice(0, 5)}`;
       } catch (err) {
-        console.warn('Cloud sync warning:', err);
+        const msg = err?.message || err?.code || 'DB error';
+        console.error('Cloud sync failed:', err);
+        if (lastCloudError !== msg) {
+          lastCloudError = msg;
+          showToast(t('cloudSyncError', { msg }));
+        }
+        const badge = document.getElementById('profile-sync-badge');
+        if (badge) badge.textContent = `⚠️ ${msg}`;
       }
     }
+
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'hidden' && cloudSyncTimer) {
+        clearTimeout(cloudSyncTimer); cloudSyncTimer = null;
+        syncToCloudNow();
+      }
+    });
+    window.addEventListener('pagehide', () => {
+      if (cloudSyncTimer) {
+        clearTimeout(cloudSyncTimer); cloudSyncTimer = null;
+        syncToCloudNow();
+      }
+    });
 
     async function loadCloudFriends(uid) {
       if (!sb || !uid) return;
@@ -1927,13 +1867,17 @@
       const email = authUser.email || '';
       const meta = authUser.user_metadata || {};
 
-      let { data: prof } = await sb.from('profiles').select('*').eq('id', uid).maybeSingle();
-      if (!prof) {
+      let { data: prof, error: pSelErr } = await sb.from('profiles').select('*').eq('id', uid).maybeSingle();
+      if (pSelErr) {
+        console.error('Profile select failed:', pSelErr);
+        showToast(t('cloudSyncError', { msg: pSelErr.message || pSelErr.code }));
+      }
+      if (!prof && !pSelErr) {
         const genName = fallbackName || meta.display_name || email.split('@')[0] || '旅人';
         const genCode = 'ATLAS-' + Math.random().toString(36).slice(2, 6).toUpperCase();
         const genLang = (meta.preferred_lang && I18N[meta.preferred_lang]) ? meta.preferred_lang : state.lang;
         const firstCh = Array.from(genName)[0].toUpperCase();
-        const { data: inserted } = await sb.from('profiles').upsert({
+        const { data: inserted, error: pInsErr } = await sb.from('profiles').upsert({
           id: uid,
           display_name: genName,
           avatar: firstCh,
@@ -1942,18 +1886,36 @@
           preferred_lang: genLang,
           onboarding_completed: false
         }, { onConflict: 'id' }).select('*').single();
+        if (pInsErr) {
+          console.error('Profile insert failed:', pInsErr);
+          showToast(t('cloudSyncError', { msg: pInsErr.message || pInsErr.code }));
+        }
         prof = inserted || { id: uid, display_name: genName, invite_code: genCode, privacy: 'friends', preferred_lang: genLang, onboarding_completed: false };
+      } else if (!prof) {
+        const genName = fallbackName || meta.display_name || email.split('@')[0] || '旅人';
+        const genCode = 'ATLAS-' + Math.random().toString(36).slice(2, 6).toUpperCase();
+        prof = { id: uid, display_name: genName, invite_code: genCode, privacy: 'friends', preferred_lang: state.lang, onboarding_completed: false };
       }
 
-      let { data: atlas } = await sb.from('user_atlases').select('*').eq('user_id', uid).maybeSingle();
-      if (!atlas) {
-        const { data: insertedAtlas } = await sb.from('user_atlases').upsert({
+      let { data: atlas, error: aSelErr } = await sb.from('user_atlases').select('*').eq('user_id', uid).maybeSingle();
+      if (aSelErr) {
+        console.error('Atlas select failed:', aSelErr);
+        showToast(t('cloudSyncError', { msg: aSelErr.message || aSelErr.code }));
+      }
+      if (!atlas && !aSelErr) {
+        const { data: insertedAtlas, error: aInsErr } = await sb.from('user_atlases').upsert({
           user_id: uid,
           active_realms: [],
           cities: [],
           routes: []
         }, { onConflict: 'user_id' }).select('*').single();
+        if (aInsErr) {
+          console.error('Atlas insert failed:', aInsErr);
+          showToast(t('cloudSyncError', { msg: aInsErr.message || aInsErr.code }));
+        }
         atlas = insertedAtlas || { active_realms: [], cities: [], routes: [] };
+      } else if (!atlas) {
+        atlas = { active_realms: [], cities: [], routes: [] };
       }
 
       suppressCloudSync = true;
@@ -4491,6 +4453,9 @@
       const list = document.getElementById('friends-list');
       list.innerHTML = '';
       document.getElementById('friends-count-label').textContent = state.friends.length;
+      if (!state.friends.length) {
+        list.innerHTML = `<p class="text-xs leading-relaxed text-center py-4 opacity-70" style="color: var(--text-sub);">${t('emptyFriendsText')}</p>`;
+      }
       for (const f of state.friends) {
         const isPriv = f.privacy === 'private';
         const isCurrent = state.visitingFriendId === f.id;
@@ -5426,16 +5391,25 @@
     document.getElementById('btn-zoom-reset').addEventListener('click', resetRealmCamera);
 
     // Friends Drawer Events
-    document.getElementById('btn-open-friends').addEventListener('click', openFriendsDrawer);
+    document.getElementById('btn-open-friends').addEventListener('click', async () => {
+      openFriendsDrawer();
+      if (sb && state.user && !state.user.id.startsWith('u_')) {
+        await loadCloudFriends(state.user.id);
+        renderFriendsDrawer();
+        updateViewChrome();
+      }
+    });
     document.getElementById('btn-close-friends').addEventListener('click', closeFriendsDrawer);
 
     document.getElementById('btn-copy-code').addEventListener('click', () => {
-      const code = state.user?.inviteCode || 'ATLAS-7K3M';
+      if (!state.user?.inviteCode) { playChime('soft'); showToast(t('authNeedLoginFriends')); return; }
+      const code = state.user.inviteCode;
       navigator.clipboard?.writeText(code).catch(() => {});
       playChime('soft'); showToast(t('toastCopiedCode', { code }));
     });
     document.getElementById('btn-copy-share-link').addEventListener('click', () => {
-      const code = state.user?.inviteCode || 'ATLAS-7K3M';
+      if (!state.user?.inviteCode) { playChime('soft'); showToast(t('authNeedLoginFriends')); return; }
+      const code = state.user.inviteCode;
       const shareUrl = `${window.location.origin}${window.location.pathname}?planet=${code}`;
       navigator.clipboard?.writeText(shareUrl).catch(() => {});
       playChime('soft');
@@ -5456,34 +5430,33 @@
       const inp = document.getElementById('input-friend-code');
       const raw = inp.value.trim().toUpperCase();
       if (!raw) return;
-      if (sb) {
-        if (!state.user) { playChime('soft'); showToast(t('authNeedLoginFriends')); return; }
-        const { data: target } = await sb.from('profiles').select('id, display_name, invite_code').eq('invite_code', raw).maybeSingle();
-        if (target) {
-          if (target.id === state.user.id) { playChime('soft'); showToast(t('toastFriendSelf')); return; }
-          const { error } = await sb.from('friendships').insert({
-            requester_id: state.user.id,
-            addressee_id: target.id,
-            status: 'pending'
-          });
-          if (error) {
-            playChime('soft'); showToast(t('toastFriendAlready'));
-          } else {
-            inp.value = '';
-            playChime('unlock');
-            showToast(t('toastFriendReqSent', { name: target.display_name || raw }));
-          }
-          return;
-        }
+      if (!sb || !state.user || state.user.id.startsWith('u_')) {
+        playChime('soft'); showToast(t('authNeedLoginFriends')); return;
       }
-      const found = DEMO_DISCOVERABLE_USERS[raw];
-      if (found) {
-        if (!state.friends.some(f => f.id === found.id)) state.friends.unshift(structuredClone(found));
-        saveState(); renderFriendsDrawer(); playChime('unlock');
-        inp.value = '';
-        showToast(t('toastFriendAdded', { name: found.name }));
-      } else {
+      const { data: target, error: qErr } = await sb.from('profiles').select('id, display_name, invite_code').eq('invite_code', raw).maybeSingle();
+      if (qErr) {
+        console.error('Friend lookup failed:', qErr);
+        playChime('soft'); showToast(t('cloudSyncError', { msg: qErr.message || qErr.code }));
+        return;
+      }
+      if (!target) {
         playChime('soft'); showToast(t('toastFriendNotFound'));
+        return;
+      }
+      if (target.id === state.user.id) { playChime('soft'); showToast(t('toastFriendSelf')); return; }
+      const { error } = await sb.from('friendships').insert({
+        requester_id: state.user.id,
+        addressee_id: target.id,
+        status: 'pending'
+      });
+      if (error) {
+        console.error('Friend request insert failed:', error);
+        playChime('soft');
+        showToast(error.code === '23505' ? t('toastFriendAlready') : t('cloudSyncError', { msg: error.message || error.code }));
+      } else {
+        inp.value = '';
+        playChime('unlock');
+        showToast(t('toastFriendReqSent', { name: target.display_name || raw }));
       }
     });
 

@@ -123,3 +123,13 @@ create policy "friendships_update_participant"
 create policy "friendships_delete_participant"
   on public.friendships for delete
   using (auth.uid() = requester_id or auth.uid() = addressee_id);
+
+-- Grant table privileges to API roles (RLS policies above enforce per-row access)
+grant usage on schema public to anon, authenticated;
+grant select, insert, update, delete on public.profiles to authenticated;
+grant select on public.profiles to anon;
+grant select, insert, update, delete on public.user_atlases to authenticated;
+grant select on public.user_atlases to anon;
+grant select, insert, update, delete on public.friendships to authenticated;
+grant execute on function public.are_friends(uuid, uuid) to anon, authenticated;
+
