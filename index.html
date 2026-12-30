@@ -3950,6 +3950,40 @@
       else { const foc = getRealmGlobeFocus(realmKey); state.globe.targetRotLon = foc.lon; state.globe.targetRotLat = foc.lat; }
     }
 
+    function removeRealm(realmKey) {
+      if (isVisitingFriend()) return;
+      if (!state.myRealms.includes(realmKey)) return;
+      const rName = getRealmDisplayName(realmKey);
+      const cityCount = state.myCities.filter(c => c.realm === realmKey).length;
+      if (cityCount > 0) {
+        const msg = state.lang === 'zh'
+          ? `确定要取消点亮「${rName}」吗？该国家内已点亮的 ${cityCount} 座城市与连线也会一并移除。`
+          : (state.lang === 'de'
+            ? `„${rName}“ wirklich entfernen? Alle ${cityCount} markierten Städte und Routen darin werden ebenfalls gelöscht.`
+            : `Remove "${rName}"? Its ${cityCount} lit cities and routes will also be removed.`);
+        if (!window.confirm(msg)) return;
+      }
+      state.myRealms = state.myRealms.filter(r => r !== realmKey);
+      const removedCityIds = new Set(state.myCities.filter(c => c.realm === realmKey).map(c => c.id));
+      state.myCities = state.myCities.filter(c => c.realm !== realmKey);
+      state.myRoutes = state.myRoutes.filter(r => r.realm !== realmKey && !removedCityIds.has(r.from) && !removedCityIds.has(r.to));
+      if (state.activeRealm === realmKey) {
+        state.activeRealm = null;
+        state.view = 'globe';
+      }
+      saveState();
+      renderGlobeRealmDock();
+      if (!document.getElementById('add-realm-modal')?.classList.contains('hidden')) {
+        renderRealmCatalog(document.getElementById('realm-search')?.value || '');
+      }
+      updateViewChrome();
+      playChime('soft');
+      const toastMsg = state.lang === 'zh'
+        ? `已取消点亮「${rName}」`
+        : (state.lang === 'de' ? `„${rName}“ entfernt` : `Removed "${rName}"`);
+      showToast(toastMsg);
+    }
+
     function renderGlobeRealmDock() {
       const dock = document.getElementById('globe-realm-dock');
       dock.innerHTML = '';
@@ -3966,17 +4000,29 @@
         return;
       }
       const activeCities = getActiveCities();
+      const canEdit = !isVisitingFriend();
       for (const rKey of activeRealms) {
         const count = activeCities.filter(c => c.realm === rKey && !c.isSmall).length;
-        const btn = document.createElement('button');
-        btn.className = 'atlas-glass atlas-btn rounded-full px-3 py-1.5 sm:px-3.5 sm:py-2 text-xs sm:text-sm font-medium flex items-center gap-1.5 cursor-pointer transition-transform hover:scale-105 active:scale-95';
-        btn.innerHTML = `<span>${getRealmFlag(rKey)}</span><span>${getRealmDisplayName(rKey)}</span><span class="text-[11px] px-1.5 py-0.5 rounded-full font-mono" style="background: var(--accent-soft); color: var(--accent);">${count}</span>`;
-        btn.onmouseenter = () => { const foc = getRealmGlobeFocus(rKey); state.globe.targetRotLon = foc.lon; state.globe.targetRotLat = foc.lat; state.globe.hoveredRealmKey = rKey; };
-        btn.onmouseleave = () => { if (state.globe.hoveredRealmKey === rKey) state.globe.hoveredRealmKey = null; };
-        btn.onclick = () => enterRealmView(rKey);
-        dock.appendChild(btn);
+        const wrap = document.createElement('div');
+        wrap.className = 'atlas-glass atlas-btn rounded-full pl-3 pr-1.5 py-1.5 sm:pl-3.5 sm:pr-2 sm:py-2 text-xs sm:text-sm font-medium flex items-center gap-1.5 cursor-pointer transition-transform hover:scale-105 active:scale-95';
+        wrap.innerHTML = `<span>${getRealmFlag(rKey)}</span><span>${getRealmDisplayName(rKey)}</span><span class="text-[11px] px-1.5 py-0.5 rounded-full font-mono" style="background: var(--accent-soft); color: var(--accent);">${count}</span>`;
+        if (canEdit) {
+          const del = document.createElement('button');
+          del.type = 'button';
+          del.className = 'w-5 h-5 rounded-full flex items-center justify-center text-[10px] opacity-45 hover:opacity-100 hover:text-red-400 cursor-pointer transition-opacity';
+          del.textContent = '✕';
+          del.title = state.lang === 'zh' ? '取消点亮' : (state.lang === 'de' ? 'Entfernen' : 'Remove');
+          del.onclick = (e) => { e.stopPropagation(); removeRealm(rKey); };
+          wrap.appendChild(del);
+        } else {
+          wrap.classList.add('pr-3');
+        }
+        wrap.onmouseenter = () => { const foc = getRealmGlobeFocus(rKey); state.globe.targetRotLon = foc.lon; state.globe.targetRotLat = foc.lat; state.globe.hoveredRealmKey = rKey; };
+        wrap.onmouseleave = () => { if (state.globe.hoveredRealmKey === rKey) state.globe.hoveredRealmKey = null; };
+        wrap.onclick = () => enterRealmView(rKey);
+        dock.appendChild(wrap);
       }
-      if (!isVisitingFriend()) {
+      if (canEdit) {
         const addBtn = document.createElement('button');
         addBtn.id = 'btn-dock-add-realm';
         addBtn.className = 'rounded-full px-3.5 py-1.5 sm:py-2 text-xs sm:text-sm font-semibold flex items-center gap-1 cursor-pointer shadow-md transition-transform hover:scale-105 active:scale-95';
@@ -5220,7 +5266,7 @@
       }
       for (const it of items.filter(x => !q || x.searchText.includes(q)).slice(0, 40)) {
         const unlocked = state.myRealms.includes(it.key);
-        const card = document.createElement('button');
+        const card = document.createElement('div');
         card.className = 'p-2.5 rounded-2xl border text-left flex items-center justify-between gap-2 cursor-pointer transition-all hover:opacity-95';
         card.style.borderColor = unlocked ? 'var(--accent)' : 'var(--panel-border)';
         card.style.background = unlocked ? 'var(--accent-soft)' : 'var(--input-bg)';
@@ -5229,9 +5275,21 @@
             <div class="text-xs font-semibold truncate" style="color: var(--text-main);">${it.flag} ${it.name}</div>
             ${it.hasAdmin1 ? `<div class="text-[10px] mt-0.5 truncate" style="color: var(--text-sub);">${t('hasRealProvinces')}</div>` : ''}
           </div>
-          <span class="text-[11px] px-2 py-0.5 rounded-full shrink-0 font-medium" style="${unlocked ? 'background: var(--accent); color: #16110a;' : 'color: var(--accent); border: 1px solid var(--panel-border);'}">
-            ${unlocked ? t('realmAdded') : t('realmAddAction')}
-          </span>`;
+          <div class="flex items-center gap-1 shrink-0">
+            <span class="text-[11px] px-2 py-0.5 rounded-full font-medium" style="${unlocked ? 'background: var(--accent); color: #16110a;' : 'color: var(--accent); border: 1px solid var(--panel-border);'}">
+              ${unlocked ? t('realmAdded') : t('realmAddAction')}
+            </span>
+          </div>`;
+        if (unlocked) {
+          const rmBtn = document.createElement('button');
+          rmBtn.type = 'button';
+          rmBtn.className = 'w-6 h-6 rounded-full flex items-center justify-center text-[11px] text-red-400 hover:text-red-300 cursor-pointer border transition-opacity';
+          rmBtn.style.borderColor = 'rgba(248, 113, 113, 0.35)';
+          rmBtn.textContent = '✕';
+          rmBtn.title = state.lang === 'zh' ? '取消点亮' : (state.lang === 'de' ? 'Entfernen' : 'Remove');
+          rmBtn.onclick = (e) => { e.stopPropagation(); removeRealm(it.key); };
+          card.lastElementChild.appendChild(rmBtn);
+        }
         card.onclick = () => { document.getElementById('add-realm-modal').classList.add('hidden'); unlockRealm(it.key, true); };
         box.appendChild(card);
       }
