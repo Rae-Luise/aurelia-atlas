@@ -345,6 +345,10 @@
           <div id="trip-ed-loop-label" class="text-[10px]" style="color: var(--text-sub);">环线方向（出发第一站）</div>
           <div id="trip-ed-loop-btns" class="flex flex-wrap gap-1"></div>
         </div>
+        <label id="trip-ed-roundtrip-wrap" class="flex items-center gap-1.5 text-[11px] cursor-pointer select-none px-0.5" style="color: var(--text-main);">
+          <input id="trip-ed-roundtrip" type="checkbox" class="rounded accent-amber-500 cursor-pointer" />
+          <span id="trip-ed-roundtrip-label">🔁 原路返回</span>
+        </label>
         <div id="trip-ed-preview" class="text-[10px] opacity-75 truncate px-1" style="color: var(--accent);"></div>
         <div class="flex items-center justify-end gap-1.5 pt-0.5">
           <button id="btn-trip-ed-cancel" type="button" class="text-[11px] px-2 py-0.5 rounded-lg opacity-70 hover:opacity-100 cursor-pointer">取消</button>
@@ -3594,7 +3598,7 @@
       const z1 = Math.max(3.8, Math.min(6.4, computeIdealCityZoom(c1, { isSmall: !!c1.isSmall }) * 1.65));
       const z2 = Math.max(3.8, Math.min(6.4, computeIdealCityZoom(c2, { isSmall: !!c2.isSmall }) * 1.65));
       const geoDist = Math.hypot((c2.lon - c1.lon) * pr.cosLat, c2.lat - c1.lat);
-      const primaryMode = getRouteModes(seg)[0] || 'train';
+      const primaryMode = seg._playMode || getRouteModes(seg)[0] || 'train';
       const speedScale = primaryMode === 'plane' ? 0.90 : 1.0;
       rp.segmentIdx = idx;
       rp.zStart = z1;
@@ -3623,7 +3627,7 @@
       if (!c1 || !c2) { stopReplay(); return; }
 
       const pr = getActiveRealmProj();
-      const primaryMode = getRouteModes(seg)[0] || 'train';
+      const primaryMode = seg._playMode || getRouteModes(seg)[0] || 'train';
 
       const setCamGeo = (lon, lat, zoom) => {
         const z = Math.max(1.2, Math.min(7.5, zoom));
@@ -3719,7 +3723,7 @@
       const c1 = activeCities.find(c => c.id === seg.from), c2 = activeCities.find(c => c.id === seg.to);
       if (!c1 || !c2) { stopReplay(); return; }
       const lay = lastRouteLayouts.find(l => l.route.id === seg.id);
-      const primaryMode = getRouteModes(seg)[0] || 'train';
+      const primaryMode = seg._playMode || getRouteModes(seg)[0] || 'train';
       const modeInfo = getModeInfo(primaryMode);
       const modeColor = isNight ? modeInfo.colorNight : modeInfo.colorDay;
       const curve = lay ? lay.curve : getRouteCurve(c1, c2, primaryMode);
@@ -5387,6 +5391,7 @@
             tripEnd: (r.tripEnd || '').trim(),
             tripOrigin: (r.tripOrigin || '').trim(),
             tripFirstNext: (r.tripFirstNext || '').trim(),
+            tripRoundTrip: !!r.tripRoundTrip,
             routes: []
           });
         }
@@ -5396,6 +5401,7 @@
         if (!entry.tripEnd && r.tripEnd) entry.tripEnd = r.tripEnd.trim();
         if (!entry.tripOrigin && r.tripOrigin) entry.tripOrigin = r.tripOrigin.trim();
         if (!entry.tripFirstNext && r.tripFirstNext) entry.tripFirstNext = r.tripFirstNext.trim();
+        if (r.tripRoundTrip) entry.tripRoundTrip = true;
       }
       return [...map.values()];
     }
@@ -5415,7 +5421,7 @@
       const key = (tripName || '').trim();
       if (!key) return null;
       const found = getRealmTripCatalog(state.activeRealm).find(tr => tr.name === key);
-      return found ? { tripStart: found.tripStart, tripEnd: found.tripEnd, tripOrigin: found.tripOrigin, tripFirstNext: found.tripFirstNext } : null;
+      return found ? { tripStart: found.tripStart, tripEnd: found.tripEnd, tripOrigin: found.tripOrigin, tripFirstNext: found.tripFirstNext, tripRoundTrip: !!found.tripRoundTrip } : null;
     }
 
     let tripEditorState = null;
@@ -5534,9 +5540,17 @@
         }
       }
 
+      const rtWrap = document.getElementById('trip-ed-roundtrip-wrap');
+      const rtChk = document.getElementById('trip-ed-roundtrip');
+      const baseOrder = buildReplayRouteOrder(routes, realmCities, originId, tripEditorState.firstNextId, false);
+      const isClosedLoop = baseOrder.length >= 2 && baseOrder[0].from === baseOrder[baseOrder.length - 1].to;
+      if (rtWrap) rtWrap.classList.toggle('hidden', isClosedLoop);
+      const useRoundTrip = !isClosedLoop && !!(rtChk && rtChk.checked);
+      tripEditorState.roundTrip = useRoundTrip;
+
       const prevEl = document.getElementById('trip-ed-preview');
       if (prevEl) {
-        const order = buildReplayRouteOrder(routes, realmCities, originId, tripEditorState.firstNextId);
+        const order = buildReplayRouteOrder(routes, realmCities, originId, tripEditorState.firstNextId, useRoundTrip);
         const stops = [];
         for (const seg of order) {
           const a = cityMap.get(seg.from) || seg.from;
@@ -5564,6 +5578,8 @@
       const endEl = document.getElementById('trip-ed-end');
       const originSel = document.getElementById('trip-ed-origin');
       const originLbl = document.getElementById('trip-ed-origin-label');
+      const rtChk = document.getElementById('trip-ed-roundtrip');
+      const rtLbl = document.getElementById('trip-ed-roundtrip-label');
       const cancelBtn = document.getElementById('btn-trip-ed-cancel');
       const saveBtn = document.getElementById('btn-trip-ed-save');
 
@@ -5574,6 +5590,8 @@
       if (startEl) startEl.value = existing ? existing.tripStart : '';
       if (endEl) endEl.value = existing ? existing.tripEnd : '';
       if (originLbl) originLbl.textContent = state.lang === 'zh' ? '起点' : (state.lang === 'de' ? 'Start' : 'Start');
+      if (rtChk) rtChk.checked = !!(existing && existing.tripRoundTrip);
+      if (rtLbl) rtLbl.textContent = state.lang === 'zh' ? '🔁 原路返回' : (state.lang === 'de' ? '🔁 Hin- und Rückweg' : '🔁 Return along same route');
       if (cancelBtn) cancelBtn.textContent = state.lang === 'zh' ? '取消' : (state.lang === 'de' ? 'Abbrechen' : 'Cancel');
       if (saveBtn) saveBtn.textContent = state.lang === 'zh' ? '保存旅程' : (state.lang === 'de' ? 'Speichern' : 'Save trip');
 
@@ -5602,7 +5620,8 @@
         routes: tripRoutes,
         realmCities,
         originId: initOrigin,
-        firstNextId: existing?.tripFirstNext || ''
+        firstNextId: existing?.tripFirstNext || '',
+        roundTrip: !!(existing && existing.tripRoundTrip)
       };
       box.classList.remove('hidden');
       refreshTripEditorLoopUI();
@@ -5624,6 +5643,7 @@
       const eVal = document.getElementById('trip-ed-end')?.value || '';
       const originId = document.getElementById('trip-ed-origin')?.value || route.from;
       const firstNextId = tripEditorState.firstNextId || '';
+      const roundTrip = !!tripEditorState.roundTrip;
       const realmKey = route.realm || state.activeRealm;
 
       // Update current route + all routes belonging to oldName (or matching newName) so metadata stays 100% unified on the trip tag
@@ -5640,6 +5660,7 @@
         applyTripDatesToRoute(r, sVal, eVal);
         if (originId) r.tripOrigin = originId; else delete r.tripOrigin;
         if (firstNextId) r.tripFirstNext = firstNextId; else delete r.tripFirstNext;
+        if (roundTrip) r.tripRoundTrip = true; else delete r.tripRoundTrip;
       }
 
       refreshTripSuggestions();
@@ -6393,7 +6414,7 @@
     function enterPinDropMode() { document.getElementById('add-city-modal').classList.add('hidden'); state.pinDropMode = true; document.body.classList.add('pin-drop-mode'); document.getElementById('pin-drop-banner').classList.remove('hidden'); }
     function exitPinDropMode() { state.pinDropMode = false; document.body.classList.remove('pin-drop-mode'); document.getElementById('pin-drop-banner').classList.add('hidden'); }
 
-    function buildReplayRouteOrder(routes, realmCities, startCityId = '', firstNextId = '') {
+    function buildReplayRouteOrder(routes, realmCities, startCityId = '', firstNextId = '', roundTrip = false) {
       if (!routes.length) return [];
       const remaining = routes.map(r => ({ ...r, _rev: false }));
       const ordered = [];
@@ -6439,6 +6460,20 @@
         }
         ordered.push(remaining.splice(0, 1)[0]);
       }
+
+      if (roundTrip && ordered.length && !(ordered.length >= 2 && ordered[0].from === ordered[ordered.length - 1].to)) {
+        const returnLegs = [...ordered].reverse().map(r => {
+          const modes = getRouteModes(r);
+          return {
+            ...r,
+            from: r.to,
+            to: r.from,
+            _rev: !r._rev,
+            _playMode: modes.length >= 2 ? modes[1] : modes[0]
+          };
+        });
+        return [...ordered, ...returnLegs];
+      }
       return ordered;
     }
 
@@ -6446,12 +6481,12 @@
       document.getElementById('replay-picker')?.classList.add('hidden');
     }
 
-    function launchReplayWithRoutes(routes, realmCities, tripName = '', startCityId = '', firstNextId = '') {
+    function launchReplayWithRoutes(routes, realmCities, tripName = '', startCityId = '', firstNextId = '', roundTrip = false) {
       hideReplayPicker();
       closeDrawer();
       hideRoutePopover();
       hideMobileRegionBar();
-      const order = buildReplayRouteOrder(routes, realmCities, startCityId, firstNextId);
+      const order = buildReplayRouteOrder(routes, realmCities, startCityId, firstNextId, roundTrip);
       if (!order.length) return;
       state.replay.active = true;
       state.replay.tripName = tripName || '';
@@ -6493,8 +6528,9 @@
       const legUnit = state.lang === 'zh' ? '段' : (state.lang === 'de' ? 'Etappen' : 'legs');
       for (const tr of tripEntries) {
         const dStr = formatTripDateRange(tr.tripStart, tr.tripEnd);
-        list.appendChild(makeRow('✦', tr.name, dStr ? `📅 ${dStr}` : '', `${tr.routes.length}${legUnit}`, () => {
-          launchReplayWithRoutes(tr.routes, realmCities, tr.name, tr.tripOrigin, tr.tripFirstNext);
+        const label = tr.tripRoundTrip ? `${tr.name} 🔁` : tr.name;
+        list.appendChild(makeRow('✦', label, dStr ? `📅 ${dStr}` : '', `${tr.routes.length}${legUnit}`, () => {
+          launchReplayWithRoutes(tr.routes, realmCities, tr.name, tr.tripOrigin, tr.tripFirstNext, !!tr.tripRoundTrip);
         }));
       }
       const allLabel = state.lang === 'zh' ? '播放全部旅程' : (state.lang === 'de' ? 'Alle Routen abspielen' : 'Replay all routes');
@@ -6521,7 +6557,7 @@
         launchReplayWithRoutes(rawRoutes, realmCities, '');
       } else if (tripEntries.length === 1 && !hasUngrouped) {
         const only = tripEntries[0];
-        launchReplayWithRoutes(only.routes, realmCities, only.name, only.tripOrigin, only.tripFirstNext);
+        launchReplayWithRoutes(only.routes, realmCities, only.name, only.tripOrigin, only.tripFirstNext, !!only.tripRoundTrip);
       } else {
         openReplayPicker(rawRoutes, realmCities, tripEntries);
       }
@@ -6955,7 +6991,7 @@
       }
       closeTripEditor();
       if (!val) {
-        delete r.trip; delete r.tripStart; delete r.tripEnd; delete r.tripOrigin; delete r.tripFirstNext;
+        delete r.trip; delete r.tripStart; delete r.tripEnd; delete r.tripOrigin; delete r.tripFirstNext; delete r.tripRoundTrip;
       } else {
         const meta = findTripDatesByName(val);
         r.trip = val;
@@ -6963,6 +6999,7 @@
           applyTripDatesToRoute(r, meta.tripStart, meta.tripEnd);
           if (meta.tripOrigin) r.tripOrigin = meta.tripOrigin; else delete r.tripOrigin;
           if (meta.tripFirstNext) r.tripFirstNext = meta.tripFirstNext; else delete r.tripFirstNext;
+          if (meta.tripRoundTrip) r.tripRoundTrip = true; else delete r.tripRoundTrip;
         }
       }
       saveState();
@@ -6982,6 +7019,10 @@
     });
 
     document.getElementById('trip-ed-origin')?.addEventListener('change', () => {
+      refreshTripEditorLoopUI();
+      playChime('soft');
+    });
+    document.getElementById('trip-ed-roundtrip')?.addEventListener('change', () => {
       refreshTripEditorLoopUI();
       playChime('soft');
     });
