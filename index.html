@@ -833,36 +833,10 @@
 
       <!-- Body -->
       <div class="p-4 px-5 overflow-y-auto atlas-scroll space-y-3">
-        <!-- Optional Inline Map-Pin Strip (only visible when dropping a custom pin on the map or clicking a 0-city province) -->
-        <div id="pindrop-inline-card" class="hidden p-3 rounded-2xl border space-y-2" style="border-color: var(--accent); background: var(--accent-soft);">
-          <div class="flex items-center justify-between gap-2">
-            <span id="pindrop-region-meta" class="text-xs font-medium truncate" style="color: var(--accent);"></span>
-            <button id="btn-pindrop-close" class="text-xs opacity-65 hover:opacity-100 cursor-pointer px-1" title="Close">✕</button>
-          </div>
-          <div class="flex items-center gap-2">
-            <input id="pindrop-name" type="text" class="atlas-input flex-1 rounded-xl px-3 py-1.5 text-xs" data-i18n-placeholder="pindropNamePlaceholder" placeholder="输入此地城名..." />
-            <label class="flex items-center gap-1 text-[11px] cursor-pointer shrink-0 select-none" style="color: var(--text-sub);">
-              <input id="pindrop-is-small" type="checkbox" class="rounded accent-amber-500" />
-              <span data-i18n="smallTownShort">周边小城</span>
-            </label>
-            <button id="btn-pindrop-add" class="rounded-xl px-3 py-1.5 text-xs font-semibold cursor-pointer shrink-0" style="background: var(--accent); color: #16110a;" data-i18n="pindropMarkBtn">✦ 标记</button>
-          </div>
-          <input id="pindrop-lat" type="hidden" />
-          <input id="pindrop-lon" type="hidden" />
-          <input id="pindrop-country" type="hidden" />
-        </div>
-
-        <!-- Search + Map Pin Action -->
-        <div class="flex items-center gap-2">
-          <div class="relative flex-1">
-            <span class="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-xs opacity-50">🔍</span>
-            <input id="batch-search" type="text" class="atlas-input w-full rounded-xl pl-8 pr-3 py-2 text-xs" data-i18n-placeholder="citySearchPlaceholder" placeholder="搜索城市名..." />
-          </div>
-          <button id="btn-start-pindrop" class="px-3 py-2 rounded-xl border border-dashed text-xs font-medium flex items-center gap-1.5 cursor-pointer shrink-0 transition-opacity hover:opacity-90"
-            style="border-color: var(--accent); color: var(--accent); background: var(--accent-soft);">
-            <span>📍</span>
-            <span data-i18n="pickOnMapShort">地图选点</span>
-          </button>
+        <!-- City Search -->
+        <div class="relative">
+          <span class="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-xs opacity-50">🔍</span>
+          <input id="batch-search" type="text" class="atlas-input w-full rounded-xl pl-8 pr-3 py-2 text-xs" data-i18n-placeholder="citySearchPlaceholder" placeholder="搜索城市名..." />
         </div>
 
         <!-- Province / State Pills -->
@@ -1036,7 +1010,7 @@
         addModalTitle: '点亮足迹',
         emptyRealmBatchBtn: '点亮本板块城市',
         clearSelection: '清空',
-        batchNoPreset: '这里还没有收录预设城市，点击上方「地图选点」即可直接标记',
+        batchNoPreset: '这里还没有收录预设城市，在上方搜索框直接输入城市名即可搜到并点亮',
         batchLinkLabel: '连线方式', batchLinkNone: '不连线', batchLinkChain: '依次连线',
         batchSubmitEmpty: '✦ 点亮足迹', batchSubmitOne: '✦ 点亮 1 座城市', batchSubmitLabel: '✦ 点亮 {n} 座城市',
         batchSelectAtLeastOne: '请先点选想点亮的城市',
@@ -5594,13 +5568,6 @@
       miss.style.borderColor = 'var(--panel-border)';
       miss.style.background = 'var(--input-bg)';
       miss.innerHTML = `<p class="text-xs" style="color: var(--text-sub);">${t('verifyNotFound', { q: rawQuery })}</p>`;
-      const goPinBtn = document.createElement('button');
-      goPinBtn.className = 'text-xs px-3.5 py-1.5 rounded-full cursor-pointer font-medium transition-opacity hover:opacity-90';
-      goPinBtn.style.background = 'var(--accent-soft)';
-      goPinBtn.style.color = 'var(--accent)';
-      goPinBtn.textContent = state.lang === 'zh' ? '📍 在地图上点选位置 →' : (state.lang === 'de' ? '📍 Direkt auf der Karte wählen →' : '📍 Pick directly on the map →');
-      goPinBtn.onclick = () => enterPinDropMode();
-      miss.appendChild(goPinBtn);
       box.appendChild(miss);
     }
 
@@ -5812,6 +5779,7 @@
 
     function showPinDropInline({ regionLabel, lat, lon, cityName = '', isSmall = false }) {
       const card = document.getElementById('pindrop-inline-card');
+      if (!card) return;
       const meta = document.getElementById('pindrop-region-meta');
       const nameInput = document.getElementById('pindrop-name');
       document.getElementById('pindrop-lat').value = Math.round(lat * 10000) / 10000;
@@ -6733,13 +6701,8 @@
     document.getElementById('btn-close-add-city').addEventListener('click', () => document.getElementById('add-city-modal').classList.add('hidden'));
     document.getElementById('batch-search').addEventListener('input', (e) => { clearAddModalError(); renderBatchCityGrid(e.target.value); });
     document.getElementById('btn-batch-clear').addEventListener('click', () => { batchSelectedOrder = []; renderBatchCityGrid(document.getElementById('batch-search').value); updateBatchSubmitUI(); });
-    document.getElementById('btn-start-pindrop').addEventListener('click', enterPinDropMode);
-    document.getElementById('btn-cancel-pin').addEventListener('click', exitPinDropMode);
+    document.getElementById('btn-cancel-pin')?.addEventListener('click', exitPinDropMode);
     document.getElementById('batch-link-mode').addEventListener('change', syncBatchTransportVisibility);
-    document.getElementById('btn-pindrop-close').addEventListener('click', () => { clearAddModalError(); hidePinDropInline(); });
-    document.getElementById('btn-pindrop-add').addEventListener('click', submitPinDropCity);
-    document.getElementById('pindrop-name').addEventListener('input', clearAddModalError);
-    document.getElementById('pindrop-name').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); submitPinDropCity(); } });
 
     document.getElementById('btn-submit-batch').addEventListener('click', () => {
       if (!batchSelectedOrder.length) {
