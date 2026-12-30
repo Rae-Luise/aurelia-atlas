@@ -938,15 +938,22 @@
             </div>
           </div>
           <div id="global-route-modes" class="grid grid-cols-5 gap-1"></div>
-          <div class="flex items-center gap-2">
-            <input id="global-route-duration" type="text" class="atlas-input flex-1 min-w-0 rounded-xl px-3 py-1.5 text-xs" placeholder="路程时间（选填，如 11小时）" />
-            <button id="btn-save-global-route" type="button" class="rounded-full px-4 py-1.5 text-xs font-semibold cursor-pointer shadow-md shrink-0 transition-transform active:scale-95" style="background: var(--accent); color: #16110a;">✦ 添加航线</button>
+          <div class="grid grid-cols-2 gap-2">
+            <input id="global-route-duration" type="text" class="atlas-input w-full min-w-0 rounded-xl px-2.5 py-1.5 text-xs" placeholder="路程时间（选填，如 11小时）" />
+            <input id="global-route-trip" type="text" list="trip-name-suggestions" class="atlas-input w-full min-w-0 rounded-xl px-2.5 py-1.5 text-xs" placeholder="🏷 加入旅程（选填，可选已有）" />
+          </div>
+          <div id="global-route-trip-chips" class="hidden flex items-center gap-1 flex-wrap"></div>
+          <div class="flex items-center gap-1.5 flex-wrap">
+            <input id="global-route-trip-start" type="date" class="atlas-input flex-1 min-w-[110px] rounded-xl px-2 py-1 text-[11px]" />
+            <span class="text-[11px] opacity-55">→</span>
+            <input id="global-route-trip-end" type="date" class="atlas-input flex-1 min-w-[110px] rounded-xl px-2 py-1 text-[11px]" />
+            <button id="btn-save-global-route" type="button" class="rounded-full px-3.5 py-1.5 text-xs font-semibold cursor-pointer shadow-md shrink-0 transition-transform active:scale-95" style="background: var(--accent); color: #16110a;">✦ 添加航线</button>
           </div>
         </div>
 
         <div class="space-y-1.5">
           <div id="global-routes-list-title" class="text-[11px] font-medium px-0.5" style="color: var(--text-sub);">已添加的跨国航线</div>
-          <div id="global-routes-list" class="space-y-1.5 max-h-52 overflow-y-auto atlas-scroll pr-0.5"></div>
+          <div id="global-routes-list" class="space-y-1.5 max-h-56 overflow-y-auto atlas-scroll pr-0.5"></div>
         </div>
       </div>
     </div>
@@ -5676,21 +5683,57 @@
       return [...map.values()];
     }
 
-    function refreshTripSuggestions() {
+    function getAllTripCatalog() {
+      const map = new Map();
+      for (const r of getActiveRoutes()) {
+        const name = (r.trip || '').trim();
+        if (!name) continue;
+        if (!map.has(name)) {
+          map.set(name, {
+            name,
+            tripStart: (r.tripStart || '').trim(),
+            tripEnd: (r.tripEnd || '').trim(),
+            tripOrigin: (r.tripOrigin || '').trim(),
+            tripFirstNext: (r.tripFirstNext || '').trim(),
+            tripRoundTrip: !!r.tripRoundTrip,
+            routes: []
+          });
+        }
+        const entry = map.get(name);
+        entry.routes.push(r);
+        if (!entry.tripStart && r.tripStart) entry.tripStart = r.tripStart.trim();
+        if (!entry.tripEnd && r.tripEnd) entry.tripEnd = r.tripEnd.trim();
+        if (!entry.tripOrigin && r.tripOrigin) entry.tripOrigin = r.tripOrigin.trim();
+        if (!entry.tripFirstNext && r.tripFirstNext) entry.tripFirstNext = r.tripFirstNext.trim();
+        if (r.tripRoundTrip) entry.tripRoundTrip = true;
+      }
+      return [...map.values()];
+    }
+
+    function refreshTripSuggestions(includeAll = true) {
       const dl = document.getElementById('trip-name-suggestions');
       if (!dl) return;
       dl.innerHTML = '';
-      for (const tr of getRealmTripCatalog(state.activeRealm)) {
-        const opt = document.createElement('option');
-        opt.value = tr.name;
-        dl.appendChild(opt);
+      const seen = new Set();
+      const lists = includeAll
+        ? [getRealmTripCatalog(state.activeRealm), getAllTripCatalog()]
+        : [getRealmTripCatalog(state.activeRealm)];
+      for (const list of lists) {
+        for (const tr of list) {
+          if (seen.has(tr.name)) continue;
+          seen.add(tr.name);
+          const opt = document.createElement('option');
+          opt.value = tr.name;
+          dl.appendChild(opt);
+        }
       }
     }
 
     function findTripDatesByName(tripName) {
       const key = (tripName || '').trim();
       if (!key) return null;
-      const found = getRealmTripCatalog(state.activeRealm).find(tr => tr.name === key);
+      const found = getRealmTripCatalog(state.activeRealm).find(tr => tr.name === key)
+        || getAllTripCatalog().find(tr => tr.name === key);
       return found ? { tripStart: found.tripStart, tripEnd: found.tripEnd, tripOrigin: found.tripOrigin, tripFirstNext: found.tripFirstNext, tripRoundTrip: !!found.tripRoundTrip } : null;
     }
 
@@ -7540,23 +7583,42 @@
         }</p>`;
         return;
       }
+      const allTrips = getAllTripCatalog();
+      const zh = state.lang === 'zh', de = state.lang === 'de';
       for (const { route, c1, c2 } of cross) {
+        const card = document.createElement('div');
+        card.className = 'rounded-xl border overflow-hidden';
+        card.style.borderColor = 'var(--panel-border)';
+        card.style.background = 'var(--input-bg)';
+
         const row = document.createElement('div');
-        row.className = 'flex items-center justify-between gap-2 px-3 py-2 rounded-xl border';
-        row.style.borderColor = 'var(--panel-border)';
-        row.style.background = 'var(--input-bg)';
+        row.className = 'flex items-center justify-between gap-2 px-3 py-2';
 
         const left = document.createElement('button');
         left.type = 'button';
         left.className = 'min-w-0 flex-1 text-left cursor-pointer';
         const durTxt = (route.duration || '').trim();
+        const rTrip = (route.trip || '').trim();
+        const rDate = formatTripDateRange(route.tripStart, route.tripEnd);
+
         const line1 = document.createElement('div');
         line1.className = 'text-xs font-medium truncate';
         line1.style.color = 'var(--text-main)';
         line1.textContent = `${getRealmFlag(c1.realm)} ${getCityName(c1)} ⟶ ${getRealmFlag(c2.realm)} ${getCityName(c2)}`;
+
         const line2 = document.createElement('div');
-        line2.className = 'text-[11px] opacity-70 truncate mt-0.5';
-        line2.textContent = `${getRouteIconsText(route)} ${getRouteLabelsText(route)}${durTxt ? ' · ' + durTxt : ''}`;
+        line2.className = 'text-[11px] opacity-75 flex items-center gap-1.5 flex-wrap mt-0.5';
+        const modeSpan = document.createElement('span');
+        modeSpan.textContent = `${getRouteIconsText(route)} ${getRouteLabelsText(route)}${durTxt ? ' · ' + durTxt : ''}`;
+        line2.appendChild(modeSpan);
+        if (rTrip || rDate) {
+          const tPill = document.createElement('span');
+          tPill.className = 'text-[10px] px-1.5 py-0.5 rounded-full border max-w-[185px] truncate';
+          tPill.style.borderColor = 'var(--panel-border)';
+          tPill.style.color = 'var(--accent)';
+          tPill.textContent = rTrip && rDate ? `🏷 ${rTrip} · ${rDate}` : (rTrip ? `🏷 ${rTrip}` : `📅 ${rDate}`);
+          line2.appendChild(tPill);
+        }
         left.appendChild(line1);
         left.appendChild(line2);
         left.onclick = () => {
@@ -7567,10 +7629,107 @@
         const actions = document.createElement('div');
         actions.className = 'flex items-center gap-1 shrink-0';
 
+        // Inline trip editor box (toggled by 🏷 button)
+        const tripBox = document.createElement('div');
+        tripBox.className = 'hidden px-3 pb-2.5 pt-2 border-t space-y-1.5';
+        tripBox.style.borderColor = 'var(--panel-border)';
+
+        const tripRow1 = document.createElement('div');
+        tripRow1.className = 'flex items-center gap-1.5';
+        const tripInp = document.createElement('input');
+        tripInp.type = 'text';
+        tripInp.setAttribute('list', 'trip-name-suggestions');
+        tripInp.value = rTrip;
+        tripInp.placeholder = zh ? '输入或选择旅程名（留空可清除）' : (de ? 'Reisename (leer = entfernen)' : 'Trip name (blank to clear)');
+        tripInp.className = 'atlas-input flex-1 min-w-0 rounded-lg px-2 py-1 text-xs';
+
+        const tripQuick = document.createElement('select');
+        tripQuick.className = 'atlas-input rounded-lg px-1.5 py-1 text-[11px] max-w-[115px] cursor-pointer';
+        const opt0 = document.createElement('option');
+        opt0.value = '';
+        opt0.textContent = zh ? '选已有旅程…' : (de ? 'Vorhandene…' : 'Pick trip…');
+        tripQuick.appendChild(opt0);
+        for (const tr of allTrips) {
+          const o = document.createElement('option');
+          o.value = tr.name;
+          o.textContent = tr.name;
+          tripQuick.appendChild(o);
+        }
+        tripRow1.appendChild(tripInp);
+        if (allTrips.length) tripRow1.appendChild(tripQuick);
+
+        const tripRow2 = document.createElement('div');
+        tripRow2.className = 'flex items-center gap-1.5';
+        const sInp = document.createElement('input');
+        sInp.type = 'date';
+        sInp.value = (route.tripStart || '').trim();
+        sInp.className = 'atlas-input flex-1 min-w-0 rounded-lg px-1.5 py-1 text-[11px]';
+        const arrow = document.createElement('span');
+        arrow.className = 'text-[11px] opacity-55';
+        arrow.textContent = '→';
+        const eInp = document.createElement('input');
+        eInp.type = 'date';
+        eInp.value = (route.tripEnd || '').trim();
+        eInp.className = 'atlas-input flex-1 min-w-0 rounded-lg px-1.5 py-1 text-[11px]';
+        const saveTBtn = document.createElement('button');
+        saveTBtn.type = 'button';
+        saveTBtn.className = 'rounded-lg px-2.5 py-1 text-xs font-semibold cursor-pointer shrink-0';
+        saveTBtn.style.background = 'var(--accent)';
+        saveTBtn.style.color = '#16110a';
+        saveTBtn.textContent = '✓';
+
+        const autoFillDates = (nameVal) => {
+          const found = findTripDatesByName(nameVal);
+          if (found) {
+            if (found.tripStart) sInp.value = found.tripStart;
+            if (found.tripEnd) eInp.value = found.tripEnd;
+          }
+        };
+        tripQuick.onchange = () => {
+          if (tripQuick.value) {
+            tripInp.value = tripQuick.value;
+            autoFillDates(tripQuick.value);
+          }
+        };
+        tripInp.onchange = () => autoFillDates(tripInp.value);
+
+        const commitTrip = () => {
+          const tv = tripInp.value.trim();
+          if (tv) route.trip = tv; else delete route.trip;
+          applyTripDatesToRoute(route, sInp.value.trim(), eInp.value.trim());
+          refreshTripSuggestions(true);
+          saveState();
+          playChime('soft');
+          renderGlobalRoutesList();
+          showToast(tv
+            ? (zh ? `🏷 已加入旅程「${tv}」` : `🏷 Added to "${tv}"`)
+            : (zh ? '已清除旅程标签' : 'Trip tag cleared'));
+        };
+        saveTBtn.onclick = commitTrip;
+        tripInp.onkeydown = (ev) => { if (ev.key === 'Enter') { ev.preventDefault(); commitTrip(); } };
+
+        tripRow2.appendChild(sInp);
+        tripRow2.appendChild(arrow);
+        tripRow2.appendChild(eInp);
+        tripRow2.appendChild(saveTBtn);
+        tripBox.appendChild(tripRow1);
+        tripBox.appendChild(tripRow2);
+
+        const tagBtn = document.createElement('button');
+        tagBtn.type = 'button';
+        tagBtn.className = 'atlas-btn w-6 h-6 rounded-full text-[11px] flex items-center justify-center cursor-pointer';
+        tagBtn.title = zh ? '加入/编辑旅程标签' : (de ? 'Reise-Tag bearbeiten' : 'Assign to Trip');
+        tagBtn.textContent = '🏷';
+        if (rTrip) tagBtn.style.borderColor = 'var(--accent)';
+        tagBtn.onclick = () => {
+          tripBox.classList.toggle('hidden');
+          if (!tripBox.classList.contains('hidden')) tripInp.focus();
+        };
+
         const flipBtn = document.createElement('button');
         flipBtn.type = 'button';
         flipBtn.className = 'atlas-btn w-6 h-6 rounded-full text-xs flex items-center justify-center cursor-pointer';
-        flipBtn.title = state.lang === 'zh' ? '反转航向' : (state.lang === 'de' ? 'Richtung umkehren' : 'Flip direction');
+        flipBtn.title = zh ? '反转航向' : (de ? 'Richtung umkehren' : 'Flip direction');
         flipBtn.textContent = '⇄';
         flipBtn.onclick = () => {
           const tmp = route.from; route.from = route.to; route.to = tmp;
@@ -7586,22 +7745,63 @@
           saveState(); playChime('soft'); renderGlobalRoutesList();
         };
 
+        actions.appendChild(tagBtn);
         actions.appendChild(flipBtn);
         actions.appendChild(delBtn);
         row.appendChild(left);
         row.appendChild(actions);
-        box.appendChild(row);
+        card.appendChild(row);
+        card.appendChild(tripBox);
+        box.appendChild(card);
+      }
+    }
+
+    function renderGlobalTripQuickChips() {
+      const box = document.getElementById('global-route-trip-chips');
+      if (!box) return;
+      box.innerHTML = '';
+      const trips = getAllTripCatalog();
+      if (!trips.length) { box.classList.add('hidden'); return; }
+      box.classList.remove('hidden');
+      for (const tr of trips.slice(0, 12)) {
+        const chip = document.createElement('button');
+        chip.type = 'button';
+        chip.className = 'text-[10px] px-2 py-0.5 rounded-full border cursor-pointer transition-all hover:scale-105';
+        chip.style.borderColor = 'var(--panel-border)';
+        chip.style.background = 'var(--accent-soft)';
+        chip.style.color = 'var(--accent)';
+        chip.textContent = `🏷 ${tr.name}`;
+        chip.onclick = () => {
+          const inp = document.getElementById('global-route-trip');
+          const sEl = document.getElementById('global-route-trip-start');
+          const eEl = document.getElementById('global-route-trip-end');
+          if (inp) inp.value = tr.name;
+          if (sEl) sEl.value = tr.tripStart || '';
+          if (eEl) eEl.value = tr.tripEnd || '';
+          playChime('soft');
+        };
+        box.appendChild(chip);
       }
     }
 
     function openGlobalRouteModal() {
+      refreshTripSuggestions(true);
       const zh = state.lang === 'zh', de = state.lang === 'de';
       document.getElementById('global-route-modal-title').textContent = zh ? '跨国航线（3D 地球）' : (de ? 'Weltrouten (3D-Globus)' : 'Cross-Country Routes (3D Globe)');
       document.getElementById('global-route-from-lbl').textContent = zh ? '出发城市' : (de ? 'Startstadt' : 'From City');
       document.getElementById('global-route-to-lbl').textContent = zh ? '到达城市' : (de ? 'Zielstadt' : 'To City');
       document.getElementById('global-route-duration').placeholder = zh ? '路程时间（选填，如 11小时）' : (de ? 'Reisezeit (optional, z. B. 11 Std.)' : 'Duration (optional, e.g. 11h)');
+      const gTripEl = document.getElementById('global-route-trip');
+      if (gTripEl) {
+        gTripEl.placeholder = zh ? '🏷 加入旅程（选填，可选已有）' : (de ? '🏷 Reise-Tag (optional)' : '🏷 Add to Trip (optional)');
+        gTripEl.value = '';
+      }
+      const gStartEl = document.getElementById('global-route-trip-start');
+      const gEndEl = document.getElementById('global-route-trip-end');
+      if (gStartEl) gStartEl.value = '';
+      if (gEndEl) gEndEl.value = '';
       document.getElementById('btn-save-global-route').textContent = zh ? '✦ 添加航线' : (de ? '✦ Route hinzufügen' : '✦ Add Route');
-      document.getElementById('global-routes-list-title').textContent = zh ? '已添加的跨国航线（点击可定位 3D 弧线）' : (de ? 'Gespeicherte Weltrouten' : 'Saved Cross-Country Routes');
+      document.getElementById('global-routes-list-title').textContent = zh ? '已添加的跨国航线（点击可定位 · 点 🏷 可加入旅程）' : (de ? 'Gespeicherte Weltrouten' : 'Saved Cross-Country Routes');
 
       const realmsWithCities = [...new Set(state.myCities.map(c => c.realm))];
       const needEl = document.getElementById('global-route-need-cities');
@@ -7623,12 +7823,22 @@
         populateGlobalCitySelect(toSel, realmsWithCities[1]);
         globalRouteSelectedModes = ['plane'];
         renderGlobalRouteModes();
+        renderGlobalTripQuickChips();
         document.getElementById('global-route-duration').value = '';
       }
       renderGlobalRoutesList();
       document.getElementById('global-route-modal').classList.remove('hidden');
     }
 
+    document.getElementById('global-route-trip')?.addEventListener('change', (e) => {
+      const found = findTripDatesByName(e.target.value);
+      const sEl = document.getElementById('global-route-trip-start');
+      const eEl = document.getElementById('global-route-trip-end');
+      if (found && sEl && eEl) {
+        if (found.tripStart && !sEl.value) sEl.value = found.tripStart;
+        if (found.tripEnd && !eEl.value) eEl.value = found.tripEnd;
+      }
+    });
     document.getElementById('btn-open-global-route')?.addEventListener('click', openGlobalRouteModal);
     document.getElementById('btn-close-global-route')?.addEventListener('click', () => document.getElementById('global-route-modal').classList.add('hidden'));
     document.getElementById('global-route-modal')?.addEventListener('click', (e) => {
@@ -7638,6 +7848,9 @@
       const from = document.getElementById('global-route-from').value;
       const to = document.getElementById('global-route-to').value;
       const dur = document.getElementById('global-route-duration').value.trim();
+      const trip = (document.getElementById('global-route-trip')?.value || '').trim();
+      const tripStart = (document.getElementById('global-route-trip-start')?.value || '').trim();
+      const tripEnd = (document.getElementById('global-route-trip-end')?.value || '').trim();
       const c1 = state.myCities.find(x => x.id === from);
       const c2 = state.myCities.find(x => x.id === to);
       if (!c1 || !c2 || from === to) {
@@ -7651,13 +7864,22 @@
       const modes = globalRouteSelectedModes.length ? [...globalRouteSelectedModes] : ['plane'];
       const nr = { id: 'r_' + Date.now(), realm: 'GLOBAL', from, to, mode: modes[0], modes };
       if (dur) nr.duration = dur;
+      if (trip) nr.trip = trip;
+      applyTripDatesToRoute(nr, tripStart, tripEnd);
       state.myRoutes.push(nr);
+      refreshTripSuggestions(true);
       saveState();
       playChime('unlock');
       focusGlobeOnRoute(c1, c2);
       document.getElementById('global-route-duration').value = '';
+      if (document.getElementById('global-route-trip')) document.getElementById('global-route-trip').value = '';
+      if (document.getElementById('global-route-trip-start')) document.getElementById('global-route-trip-start').value = '';
+      if (document.getElementById('global-route-trip-end')) document.getElementById('global-route-trip-end').value = '';
       renderGlobalRoutesList();
-      showToast(state.lang === 'zh' ? `✈️ 已在 3D 地球绘出：${getCityName(c1)} ⟶ ${getCityName(c2)}` : `✈️ 3D Arc: ${getCityName(c1)} ⟶ ${getCityName(c2)}`);
+      renderGlobalTripQuickChips();
+      showToast(state.lang === 'zh'
+        ? `✈️ 已在 3D 地球绘出：${getCityName(c1)} ⟶ ${getCityName(c2)}${trip ? `（${trip}）` : ''}`
+        : `✈️ 3D Arc: ${getCityName(c1)} ⟶ ${getCityName(c2)}`);
     });
 
     // Unified Illuminate Cities Modal
