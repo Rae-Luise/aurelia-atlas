@@ -8,6 +8,7 @@
   <meta name="description" content="3D 星球与 2D 严丝合缝真实省州旅行打卡地图：手电筒驱雾、2.5D 浮起、昼夜羊皮纸/星图、中英德三语、账号登录、三档隐私开关与好友星球跃迁造访。" />
   <script src="https://www.gstatic.com/antigravity/web/dev/tailwindcss.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script>if (!window.supabase) document.write('<script src="https://unpkg.com/@supabase/supabase-js@2"><\/script>');</script>
   <style>
     * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
     html, body {
@@ -1801,8 +1802,32 @@
     }
 
     let lastCloudError = '';
+    let lastCloudSyncAt = '';
+
+    function updateSyncBadgeUI() {
+      const badge = document.getElementById('profile-sync-badge');
+      if (!badge) return;
+      if (!sb || !state.user || !state.user.id || state.user.id.startsWith('u_')) {
+        badge.textContent = state.lang === 'zh' ? '⚠️ 未连接云端（仅本机缓存）' : '⚠️ Offline (local only)';
+        return;
+      }
+      if (lastCloudError) {
+        badge.textContent = `⚠️ ${lastCloudError}`;
+        return;
+      }
+      const cCount = (state.myCities || []).length;
+      const rCount = (state.myRealms || []).length;
+      if (lastCloudSyncAt) {
+        badge.textContent = state.lang === 'zh'
+          ? `☁️ 已同步 ${lastCloudSyncAt} · ${rCount}国 ${cCount}城`
+          : `☁️ Synced ${lastCloudSyncAt} · ${rCount}R ${cCount}C`;
+      } else {
+        badge.textContent = `${t('syncModeCloud')} · ${rCount}/${cCount}`;
+      }
+    }
+
     async function syncToCloudNow() {
-      if (!sb || !state.user || !state.user.id || state.user.id.startsWith('u_')) return false;
+      if (!sb || !state.user || !state.user.id || state.user.id.startsWith('u_')) { updateSyncBadgeUI(); return false; }
       const uid = state.user.id;
       if (!state.user.inviteCode) {
         state.user.inviteCode = 'ATLAS-' + Math.random().toString(36).slice(2, 6).toUpperCase();
@@ -1836,8 +1861,8 @@
         writeUserBackup(uid);
         if (profileErr) console.warn('Profile sync warning (footprints saved):', profileErr);
         lastCloudError = '';
-        const badge = document.getElementById('profile-sync-badge');
-        if (badge) badge.textContent = `${t('syncModeCloud')} · ${new Date().toTimeString().slice(0, 5)}`;
+        lastCloudSyncAt = new Date().toTimeString().slice(0, 5);
+        updateSyncBadgeUI();
         return true;
       } catch (err) {
         const msg = err?.message || err?.code || 'DB error';
@@ -1846,8 +1871,7 @@
           lastCloudError = msg;
           showToast(t('cloudSyncError', { msg }));
         }
-        const badge = document.getElementById('profile-sync-badge');
-        if (badge) badge.textContent = `⚠️ ${msg}`;
+        updateSyncBadgeUI();
         return false;
       }
     }
@@ -1944,6 +1968,7 @@
       } catch {}
 
       // Snapshot any local unsaved footprints (e.g. from guest mode or before cloud sync succeeded)
+      const prevUserId = state.user?.id || null;
       const prevLocal = {
         realms: Array.isArray(state.myRealms) ? [...state.myRealms] : [],
         cities: Array.isArray(state.myCities) ? [...state.myCities] : [],
@@ -2031,11 +2056,27 @@
           const cloudCities = Array.isArray(atlas?.cities) ? atlas.cities : [];
           const cloudRoutes = Array.isArray(atlas?.routes) ? atlas.routes : [];
           const cloudHasData = cloudRealms.length > 0 || cloudCities.length > 0 || cloudRoutes.length > 0;
+          const prevWasGuestOrSame = !prevUserId || prevUserId === uid || String(prevUserId).startsWith('u_');
           if (cloudHasData) {
-            state.myRealms = cloudRealms;
-            state.myCities = cloudCities;
-            state.myRoutes = cloudRoutes;
-          } else if (prevHasData) {
+            if (prevHasData && prevWasGuestOrSame) {
+              const mergedRealms = [...new Set([...cloudRealms, ...prevLocal.realms])];
+              const cityIds = new Set(cloudCities.map(c => c.id));
+              const mergedCities = [...cloudCities, ...prevLocal.cities.filter(c => !cityIds.has(c.id))];
+              const routeIds = new Set(cloudRoutes.map(r => r.id));
+              const mergedRoutes = [...cloudRoutes, ...prevLocal.routes.filter(r => !routeIds.has(r.id))];
+              state.myRealms = mergedRealms;
+              state.myCities = mergedCities;
+              state.myRoutes = mergedRoutes;
+              if (mergedRealms.length > cloudRealms.length || mergedCities.length > cloudCities.length || mergedRoutes.length > cloudRoutes.length) {
+                needMigrateToCloud = true;
+              }
+            } else {
+              state.myRealms = cloudRealms;
+              state.myCities = cloudCities;
+              state.myRoutes = cloudRoutes;
+            }
+            lastCloudSyncAt = new Date().toTimeString().slice(0, 5);
+          } else if (prevHasData && prevWasGuestOrSame) {
             // Preserve local footprints (e.g. added before logging in) and upload to empty cloud row
             state.myRealms = prevLocal.realms;
             state.myCities = prevLocal.cities;
@@ -2051,6 +2092,7 @@
             state.myRealms = [];
             state.myCities = [];
             state.myRoutes = [];
+            lastCloudSyncAt = new Date().toTimeString().slice(0, 5);
           }
         }
 
@@ -4346,7 +4388,7 @@
         document.getElementById('profile-name').textContent = u.name;
         document.getElementById('profile-email').textContent = u.email;
         document.getElementById('my-invite-code').textContent = u.inviteCode;
-        document.getElementById('profile-sync-badge').textContent = CLOUD_CONFIG.url ? t('syncModeCloud') : t('syncModeDemo');
+        updateSyncBadgeUI();
         renderPrefLangUI();
       } else {
         label.textContent = t('loginBtn');
