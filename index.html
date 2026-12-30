@@ -3754,35 +3754,35 @@
         ctx.shadowColor = modeColor;
         ctx.shadowBlur = isNight ? 14 : 8;
         ctx.globalAlpha = isNight ? 0.92 : 0.82;
-        ctx.lineWidth = 3.2;
+        ctx.lineWidth = 4.2;
         ctx.stroke();
         ctx.restore();
       }
 
       // 2. Trailing stardust particles during travel
-      if (rp.phase === 'travel' && Math.random() > 0.22) {
+      if (rp.phase === 'travel' && Math.random() > 0.20) {
         state.particles.push({
-          x: pt.x + (Math.random() - 0.5) * 4,
-          y: pt.y + (Math.random() - 0.5) * 4,
-          vx: (Math.random() - 0.5) * 0.45,
-          vy: (Math.random() - 0.5) * 0.45 - 0.22,
-          size: 2.0 + Math.random() * 1.8,
-          life: 0.85,
-          decay: 0.026,
+          x: pt.x + (Math.random() - 0.5) * 8,
+          y: pt.y + (Math.random() - 0.5) * 8,
+          vx: (Math.random() - 0.5) * 0.55,
+          vy: (Math.random() - 0.5) * 0.55 - 0.25,
+          size: 2.6 + Math.random() * 2.2,
+          life: 0.88,
+          decay: 0.024,
           color: modeColor,
           twinkle: Math.random() * 6
         });
       }
 
-      // 3. Soft pulsing aura + glowing transport vehicle medallion
+      // 3. Soft pulsing aura + glowing transport vehicle medallion (~2x scale for clear focal presence)
       const pulse = 1 + 0.08 * Math.sin(now * 0.01);
-      const aura = ctx.createRadialGradient(pt.x, pt.y, 2, pt.x, pt.y, 28 * pulse);
+      const aura = ctx.createRadialGradient(pt.x, pt.y, 4, pt.x, pt.y, 52 * pulse);
       aura.addColorStop(0, isNight ? 'rgba(255, 245, 210, 0.92)' : 'rgba(255, 248, 232, 0.92)');
       aura.addColorStop(0.45, isNight ? 'rgba(230, 184, 92, 0.42)' : 'rgba(180, 102, 42, 0.32)');
       aura.addColorStop(1, 'rgba(230, 184, 92, 0)');
       ctx.fillStyle = aura;
       ctx.beginPath();
-      ctx.arc(pt.x, pt.y, 28 * pulse, 0, Math.PI * 2);
+      ctx.arc(pt.x, pt.y, 52 * pulse, 0, Math.PI * 2);
       ctx.fill();
 
       // Compute tangent heading for airplane orientation
@@ -3794,20 +3794,20 @@
       ctx.save();
       ctx.translate(pt.x, pt.y);
       ctx.beginPath();
-      ctx.arc(0, 0, 15, 0, Math.PI * 2);
+      ctx.arc(0, 0, 28, 0, Math.PI * 2);
       ctx.fillStyle = isNight ? 'rgba(11, 18, 36, 0.94)' : 'rgba(250, 243, 226, 0.96)';
       ctx.fill();
-      ctx.lineWidth = 2;
+      ctx.lineWidth = 2.8;
       ctx.strokeStyle = modeColor;
       ctx.stroke();
 
       if (primaryMode === 'plane') {
         ctx.rotate(heading + Math.PI / 4);
       }
-      ctx.font = '15px "Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif';
+      ctx.font = '29px "Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillText(modeInfo.icon, 0, 1);
+      ctx.fillText(modeInfo.icon, 0, 2);
       ctx.restore();
     }
 
