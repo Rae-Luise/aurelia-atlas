@@ -957,6 +957,8 @@
           </div>
         </div>
 
+        <div id="global-trips-overview" class="hidden space-y-1.5"></div>
+
         <div class="space-y-1.5">
           <div id="global-routes-list-title" class="text-[11px] font-medium px-0.5" style="color: var(--text-sub);">已添加的跨国航线</div>
           <div id="global-routes-list" class="space-y-1.5 max-h-56 overflow-y-auto atlas-scroll pr-0.5"></div>
@@ -6067,7 +6069,10 @@
       const sel = document.getElementById('route-pop-trip-select');
       const editBtn = document.getElementById('route-pop-trip-edit');
       if (!sel) return;
-      const trips = getRealmTripCatalog(route.realm || state.activeRealm);
+      const realmTrips = getRealmTripCatalog(route.realm || state.activeRealm);
+      const allTrips = getAllTripCatalog();
+      const seenNames = new Set(realmTrips.map(x => x.name));
+      const trips = [...realmTrips, ...allTrips.filter(x => !seenNames.has(x.name))];
       const curTrip = (route.trip || '').trim();
       sel.innerHTML = '';
 
@@ -6175,10 +6180,9 @@
     function openTripEditor(route, { isNew = false } = {}) {
       const box = document.getElementById('trip-editor-box');
       if (!box || !route) return;
-      const realmKey = route.realm || state.activeRealm;
-      const realmCities = getActiveCities().filter(c => c.realm === realmKey);
+      const allCities = getActiveCities();
       const oldName = isNew ? '' : (route.trip || '').trim();
-      const existing = oldName ? getRealmTripCatalog(realmKey).find(tr => tr.name === oldName) : null;
+      const existing = oldName ? getAllTripCatalog().find(tr => tr.name === oldName) : null;
       const tripRoutes = existing ? existing.routes : [route];
 
       const nameEl = document.getElementById('trip-ed-name');
@@ -6205,20 +6209,28 @@
 
       const cityIds = [];
       const seenC = new Set();
+      const deg = new Map();
       for (const r of tripRoutes) {
         if (!seenC.has(r.from)) { seenC.add(r.from); cityIds.push(r.from); }
         if (!seenC.has(r.to)) { seenC.add(r.to); cityIds.push(r.to); }
+        deg.set(r.from, (deg.get(r.from) || 0) + 1);
+        deg.set(r.to, (deg.get(r.to) || 0) + 1);
       }
+      const tripRealms = new Set(cityIds.map(id => allCities.find(x => x.id === id)?.realm).filter(Boolean));
+      const multiRealm = tripRealms.size > 1;
       originSel.innerHTML = '';
       for (const cid of cityIds) {
-        const c = realmCities.find(x => x.id === cid);
+        const c = allCities.find(x => x.id === cid);
         if (!c) continue;
         const opt = document.createElement('option');
         opt.value = cid;
-        opt.textContent = getCityName(c);
+        opt.textContent = multiRealm ? `${getRealmFlag(c.realm)} ${getCityName(c)}` : getCityName(c);
         originSel.appendChild(opt);
       }
-      const initOrigin = (existing?.tripOrigin && seenC.has(existing.tripOrigin)) ? existing.tripOrigin : (route.from || cityIds[0] || '');
+      const deg1Start = cityIds.find(cid => deg.get(cid) === 1);
+      const initOrigin = (existing?.tripOrigin && seenC.has(existing.tripOrigin))
+        ? existing.tripOrigin
+        : (deg1Start || route.from || cityIds[0] || '');
       originSel.value = initOrigin;
 
       tripEditorState = {
@@ -6226,7 +6238,7 @@
         oldName,
         isNew,
         routes: tripRoutes,
-        realmCities,
+        realmCities: allCities,
         originId: initOrigin,
         firstNextId: existing?.tripFirstNext || '',
         roundTrip: !!(existing && existing.tripRoundTrip)
@@ -6252,12 +6264,10 @@
       const originId = document.getElementById('trip-ed-origin')?.value || route.from;
       const firstNextId = tripEditorState.firstNextId || '';
       const roundTrip = !!tripEditorState.roundTrip;
-      const realmKey = route.realm || state.activeRealm;
 
-      // Update current route + all routes belonging to oldName (or matching newName) so metadata stays 100% unified on the trip tag
+      // Update current route + ALL routes belonging to oldName or newName across ALL realms so cross-country trips stay 100% unified
       const targets = new Set([route]);
       for (const r of state.myRoutes) {
-        if (r.realm !== realmKey) continue;
         const rn = (r.trip || '').trim();
         if ((tripEditorState.oldName && rn === tripEditorState.oldName) || rn === newName) {
           targets.add(r);
@@ -7112,22 +7122,29 @@
       playChime('unfold');
     }
 
+    function resolveSmartTripStart(routes, startCityId = '', firstNextId = '') {
+      if (!routes || routes.length < 2) return startCityId;
+      const deg = new Map();
+      for (const r of routes) {
+        deg.set(r.from, (deg.get(r.from) || 0) + 1);
+        deg.set(r.to, (deg.get(r.to) || 0) + 1);
+      }
+      const deg1Cities = [...deg.entries()].filter(([, d]) => d === 1).map(([id]) => id);
+      // If the trip is an open chain (has degree-1 ends) and startCityId is empty or sits in the middle of the chain (deg >= 2),
+      // auto-select a degree-1 endpoint so the chain never splits into disconnected hops.
+      if (deg1Cities.length > 0 && (!startCityId || (deg.get(startCityId) || 0) !== 1)) {
+        const preferred = routes.find(r => deg.get(r.from) === 1);
+        return preferred ? preferred.from : deg1Cities[0];
+      }
+      return startCityId;
+    }
+
     function launchGlobeReplayWithRoutes(routes, allCities, tripName = '', startCityId = '', firstNextId = '', roundTrip = false) {
       hideReplayPicker();
       closeDrawer();
       hideRoutePopover();
       document.getElementById('global-route-modal')?.classList.add('hidden');
-      // If no explicit origin, prefer a natural degree-1 starting city (e.g. Shanghai in Shanghai -> Haikou -> Melbourne)
-      let autoStart = startCityId;
-      if (!autoStart && routes.length >= 2) {
-        const deg = new Map();
-        for (const r of routes) {
-          deg.set(r.from, (deg.get(r.from) || 0) + 1);
-          deg.set(r.to, (deg.get(r.to) || 0) + 1);
-        }
-        const fromDeg1 = routes.find(r => deg.get(r.from) === 1);
-        if (fromDeg1) autoStart = fromDeg1.from;
-      }
+      const autoStart = resolveSmartTripStart(routes, startCityId, firstNextId);
       const order = buildReplayRouteOrder(routes, allCities, autoStart, firstNextId, roundTrip);
       if (!order.length) return;
       state.replay.active = true;
@@ -8128,6 +8145,145 @@
         row.appendChild(actions);
         card.appendChild(row);
         card.appendChild(tripBox);
+        box.appendChild(card);
+      }
+      renderGlobalTripsOverview();
+    }
+
+    function renderGlobalTripsOverview() {
+      const box = document.getElementById('global-trips-overview');
+      if (!box) return;
+      box.innerHTML = '';
+      const allCities = state.myCities;
+      const cityMap = new Map(allCities.map(c => [c.id, c]));
+      const crossTrips = getAllTripCatalog()
+        .map(tr => ({ ...tr, routes: tr.routes.filter(r => cityMap.has(r.from) && cityMap.has(r.to)) }))
+        .filter(tr => tr.routes.some(r => {
+          const c1 = cityMap.get(r.from), c2 = cityMap.get(r.to);
+          return r.realm === 'GLOBAL' || (c1 && c2 && c1.realm !== c2.realm);
+        }));
+      if (!crossTrips.length) {
+        box.classList.add('hidden');
+        return;
+      }
+      box.classList.remove('hidden');
+      const zh = state.lang === 'zh', de = state.lang === 'de';
+      const header = document.createElement('div');
+      header.className = 'text-[11px] font-medium px-0.5';
+      header.style.color = 'var(--text-sub)';
+      header.textContent = zh ? '跨国旅程起点与顺序（跨国自动拼接）' : (de ? 'Weltreisen · Start & Reihenfolge' : 'Global Trips · Start & Order');
+      box.appendChild(header);
+
+      for (const tr of crossTrips) {
+        const card = document.createElement('div');
+        card.className = 'p-2.5 rounded-2xl border space-y-1.5';
+        card.style.borderColor = 'var(--panel-border)';
+        card.style.background = 'var(--input-bg)';
+
+        const top = document.createElement('div');
+        top.className = 'flex items-center justify-between gap-2';
+        const dStr = formatTripDateRange(tr.tripStart, tr.tripEnd);
+        const titleDiv = document.createElement('div');
+        titleDiv.className = 'text-xs font-semibold truncate';
+        titleDiv.style.color = 'var(--accent)';
+        titleDiv.textContent = dStr ? `🏷 ${tr.name} · ${dStr}` : `🏷 ${tr.name}`;
+
+        const playBtn = document.createElement('button');
+        playBtn.type = 'button';
+        playBtn.className = 'rounded-full px-2.5 py-0.5 text-[11px] font-semibold cursor-pointer shrink-0';
+        playBtn.style.background = 'var(--accent)';
+        playBtn.style.color = '#16110a';
+        playBtn.textContent = zh ? '▶ 重温' : (de ? '▶ Abspielen' : '▶ Replay');
+        playBtn.onclick = () => {
+          const effectiveOrigin = resolveSmartTripStart(tr.routes, tr.tripOrigin, tr.tripFirstNext);
+          launchGlobeReplayWithRoutes(tr.routes, allCities, tr.name, effectiveOrigin, tr.tripFirstNext, !!tr.tripRoundTrip);
+        };
+        top.appendChild(titleDiv);
+        top.appendChild(playBtn);
+        card.appendChild(top);
+
+        // Compute all unique cities in this trip across ALL realms + degree
+        const deg = new Map();
+        const cityIds = [];
+        const seenC = new Set();
+        for (const r of tr.routes) {
+          if (!seenC.has(r.from)) { seenC.add(r.from); cityIds.push(r.from); }
+          if (!seenC.has(r.to)) { seenC.add(r.to); cityIds.push(r.to); }
+          deg.set(r.from, (deg.get(r.from) || 0) + 1);
+          deg.set(r.to, (deg.get(r.to) || 0) + 1);
+        }
+        // Sort endpoints (deg === 1) first so the natural start cities are right at the top
+        cityIds.sort((a, b) => (deg.get(a) || 9) - (deg.get(b) || 9));
+        const effectiveOrigin = resolveSmartTripStart(tr.routes, tr.tripOrigin, tr.tripFirstNext);
+
+        const ctrl = document.createElement('div');
+        ctrl.className = 'flex items-center gap-1.5';
+        const lbl = document.createElement('span');
+        lbl.className = 'text-[11px] shrink-0';
+        lbl.style.color = 'var(--text-sub)';
+        lbl.textContent = zh ? '整趟起点' : (de ? 'Startstadt' : 'Start');
+
+        const sel = document.createElement('select');
+        sel.className = 'atlas-input flex-1 min-w-0 rounded-lg px-2 py-1 text-[11px] cursor-pointer';
+        for (const cid of cityIds) {
+          const c = cityMap.get(cid);
+          if (!c) continue;
+          const opt = document.createElement('option');
+          opt.value = cid;
+          opt.textContent = `${getRealmFlag(c.realm)} ${getCityName(c)}`;
+          sel.appendChild(opt);
+        }
+        if (effectiveOrigin) sel.value = effectiveOrigin;
+        sel.onchange = () => {
+          const newOrigin = sel.value;
+          for (const r of state.myRoutes) {
+            if ((r.trip || '').trim() === tr.name) {
+              r.tripOrigin = newOrigin;
+              delete r.tripFirstNext;
+            }
+          }
+          saveState();
+          playChime('soft');
+          renderGlobalTripsOverview();
+        };
+        ctrl.appendChild(lbl);
+        ctrl.appendChild(sel);
+        card.appendChild(ctrl);
+
+        // Build ordered preview & detect any disconnected jump
+        const order = buildReplayRouteOrder(tr.routes, allCities, effectiveOrigin, tr.tripFirstNext, !!tr.tripRoundTrip);
+        let hasJump = false;
+        const chainParts = [];
+        for (let i = 0; i < order.length; i++) {
+          const seg = order[i];
+          const a = cityMap.get(seg.from), b = cityMap.get(seg.to);
+          const aLbl = a ? `${getRealmFlag(a.realm)}${getCityName(a)}` : seg.from;
+          const bLbl = b ? `${getRealmFlag(b.realm)}${getCityName(b)}` : seg.to;
+          if (i === 0) {
+            chainParts.push(aLbl, '⟶', bLbl);
+          } else if (order[i - 1].to === seg.from) {
+            chainParts.push('⟶', bLbl);
+          } else {
+            hasJump = true;
+            chainParts.push(' ✂️ ', aLbl, '⟶', bLbl);
+          }
+        }
+        const prev = document.createElement('div');
+        prev.className = 'text-[11px] leading-relaxed break-words px-2 py-1 rounded-lg';
+        prev.style.background = 'rgba(0,0,0,0.14)';
+        prev.style.color = 'var(--text-main)';
+        prev.textContent = chainParts.join(' ');
+        card.appendChild(prev);
+
+        if (hasJump) {
+          const warn = document.createElement('div');
+          warn.className = 'text-[10px] text-amber-300 px-0.5';
+          warn.textContent = zh
+            ? '⚠️ 检测到 ✂️ 处有断点（缺少中间航段或某段未贴上同一旅程标签），补齐即可全程连贯'
+            : '⚠️ Disconnected leg at ✂️ — check if a connecting route is missing this trip tag';
+          card.appendChild(warn);
+        }
+
         box.appendChild(card);
       }
     }
