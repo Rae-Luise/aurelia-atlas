@@ -438,9 +438,10 @@
         <div id="drawer-routes-list" class="space-y-1.5 max-h-[152px] overflow-y-auto atlas-scroll pr-0.5"></div>
 
         <div id="inline-route-form" class="hidden mt-2 p-2.5 rounded-xl border space-y-2" style="border-color: var(--panel-border); background: var(--input-bg);">
+          <select id="inline-route-realm" class="atlas-input w-full rounded-lg px-2 py-1 text-xs cursor-pointer"></select>
           <div class="grid grid-cols-2 gap-1.5">
-            <select id="inline-route-target" class="atlas-input rounded-lg px-2 py-1 text-xs"></select>
-            <select id="inline-route-mode" class="atlas-input rounded-lg px-2 py-1 text-xs"></select>
+            <select id="inline-route-target" class="atlas-input rounded-lg px-2 py-1 text-xs cursor-pointer"></select>
+            <select id="inline-route-mode" class="atlas-input rounded-lg px-2 py-1 text-xs cursor-pointer"></select>
           </div>
           <input id="inline-route-trip" type="text" list="trip-name-suggestions" class="atlas-input w-full rounded-lg px-2.5 py-1 text-xs" placeholder="旅程名（选填，如 2024秋·德捷行）" />
           <div class="flex items-center gap-1">
@@ -934,12 +935,14 @@
 
         <div id="global-route-form" class="space-y-2.5 p-3 rounded-2xl border" style="border-color: var(--panel-border); background: var(--input-bg);">
           <div class="grid grid-cols-2 gap-2">
-            <div>
-              <label id="global-route-from-lbl" class="block text-[11px] mb-1" style="color: var(--text-sub);">出发城市</label>
+            <div class="space-y-1">
+              <label id="global-route-from-lbl" class="block text-[11px]" style="color: var(--text-sub);">出发（先选国家）</label>
+              <select id="global-route-from-realm" class="atlas-input w-full rounded-xl px-2.5 py-1.5 text-xs cursor-pointer"></select>
               <select id="global-route-from" class="atlas-input w-full rounded-xl px-2.5 py-1.5 text-xs cursor-pointer"></select>
             </div>
-            <div>
-              <label id="global-route-to-lbl" class="block text-[11px] mb-1" style="color: var(--text-sub);">到达城市</label>
+            <div class="space-y-1">
+              <label id="global-route-to-lbl" class="block text-[11px]" style="color: var(--text-sub);">到达（先选国家）</label>
+              <select id="global-route-to-realm" class="atlas-input w-full rounded-xl px-2.5 py-1.5 text-xs cursor-pointer"></select>
               <select id="global-route-to" class="atlas-input w-full rounded-xl px-2.5 py-1.5 text-xs cursor-pointer"></select>
             </div>
           </div>
@@ -3282,13 +3285,13 @@
         state.globe.targetUserZoom = targetZoom;
       };
 
-      const closeZoom = meta.isCross ? 1.48 : 1.72;
-      const cruiseZoom = Math.max(1.06, closeZoom - meta.omega * 0.28);
+      const closeZoom = meta.isCross ? 1.86 : 2.15;
+      const cruiseZoom = Math.max(1.30, closeZoom - meta.omega * 0.30);
 
       if (rp.phase === 'intro') {
-        rp.phaseT = Math.min(1, rp.phaseT + dt / (rp.phaseDur || 0.95));
+        rp.phaseT = Math.min(1, rp.phaseT + dt / (rp.phaseDur || 0.85));
         rp.easedU = 0;
-        steerGlobe(c1.lon, c1.lat, closeZoom, 0.12);
+        steerGlobe(c1.lon, c1.lat, closeZoom, 0.13);
         if (rp.phaseT >= 1) {
           rp.phase = 'travel';
           rp.t = 0;
@@ -3307,9 +3310,10 @@
         const z = closeZoom * (1 - arcLift) + cruiseZoom * arcLift;
         steerGlobe(g.lon, g.lat, z, 0.13);
         if (rp.t >= 1) {
+          const isLastLeg = (rp.segmentIdx + 1) >= rp.routeOrder.length;
           rp.phase = 'arrive';
           rp.phaseT = 0;
-          rp.phaseDur = 0.85;
+          rp.phaseDur = isLastLeg ? 0.90 : 0.45;
           rp.easedU = 1;
           if (!rp.didArriveBurst) {
             rp.didArriveBurst = true;
@@ -3324,9 +3328,9 @@
       }
 
       if (rp.phase === 'arrive') {
-        rp.phaseT = Math.min(1, rp.phaseT + dt / (rp.phaseDur || 0.85));
+        rp.phaseT = Math.min(1, rp.phaseT + dt / (rp.phaseDur || 0.5));
         rp.easedU = 1;
-        steerGlobe(c2.lon, c2.lat, closeZoom, 0.12);
+        steerGlobe(c2.lon, c2.lat, closeZoom, 0.13);
         if (rp.phaseT >= 1) {
           const nextIdx = rp.segmentIdx + 1;
           if (nextIdx < rp.routeOrder.length) {
@@ -3455,46 +3459,52 @@
       drawArcPts(fullPts, col, 1.5, isNight ? 0.25 : 0.22, [4, 6]);
 
       const u = Math.max(0, Math.min(1, rp.easedU || 0));
+      let head = fullPts[0];
+      let prev = fullPts[0];
+      let nextPt = fullPts[Math.min(1, fullPts.length - 1)];
+
       if (u > 0.005) {
         const progPts = sampleArc(meta, u);
         drawArcPts(progPts, col, 7.0, isNight ? 0.30 : 0.24);
         drawArcPts(progPts, isNight ? '#fff3c4' : col, 2.6, 0.96);
-
-        // Floating 32px transport emoji with starlight aura (no dark box)
-        const head = progPts[progPts.length - 1];
-        const prev = progPts[Math.max(0, progPts.length - 2)];
-        if (head && head.vis) {
-          ctx.save();
-          const aura = ctx.createRadialGradient(head.x, head.y, 2, head.x, head.y, 28);
-          if (isNight) {
-            aura.addColorStop(0, 'rgba(255, 250, 224, 0.95)');
-            aura.addColorStop(0.42, 'rgba(244, 200, 110, 0.42)');
-            aura.addColorStop(1, 'rgba(244, 200, 110, 0)');
-          } else {
-            aura.addColorStop(0, 'rgba(255, 252, 240, 0.95)');
-            aura.addColorStop(0.45, 'rgba(186, 112, 42, 0.28)');
-            aura.addColorStop(1, 'rgba(186, 112, 42, 0)');
-          }
-          ctx.fillStyle = aura;
-          ctx.beginPath();
-          ctx.arc(head.x, head.y, 28, 0, Math.PI * 2);
-          ctx.fill();
-
-          const dx = head.x - prev.x, dy = head.y - prev.y;
-          ctx.translate(head.x, head.y);
-          if (primaryMode === 'plane' && Math.hypot(dx, dy) > 0.15) {
-            ctx.rotate(Math.atan2(dy, dx) + Math.PI / 4);
-          }
-          ctx.font = '32px "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif';
-          ctx.textAlign = 'center';
-          ctx.textBaseline = 'middle';
-          ctx.fillText(mInfo.icon, 0, 0);
-          ctx.restore();
-        }
+        head = progPts[progPts.length - 1];
+        prev = progPts[Math.max(0, progPts.length - 2)];
+        nextPt = head;
       }
 
       drawCityBeacon(c1, col, rp.phase === 'intro');
       drawCityBeacon(c2, col, rp.phase === 'arrive');
+
+      // Always render the floating 32px transport emoji (intro, travel, and arrive) so it glides smoothly with zero blink
+      if (head && head.vis) {
+        ctx.save();
+        const aura = ctx.createRadialGradient(head.x, head.y, 2, head.x, head.y, 28);
+        if (isNight) {
+          aura.addColorStop(0, 'rgba(255, 250, 224, 0.95)');
+          aura.addColorStop(0.42, 'rgba(244, 200, 110, 0.42)');
+          aura.addColorStop(1, 'rgba(244, 200, 110, 0)');
+        } else {
+          aura.addColorStop(0, 'rgba(255, 252, 240, 0.95)');
+          aura.addColorStop(0.45, 'rgba(186, 112, 42, 0.28)');
+          aura.addColorStop(1, 'rgba(186, 112, 42, 0)');
+        }
+        ctx.fillStyle = aura;
+        ctx.beginPath();
+        ctx.arc(head.x, head.y, 28, 0, Math.PI * 2);
+        ctx.fill();
+
+        const dx = (u > 0.005 ? (head.x - prev.x) : (nextPt.x - head.x));
+        const dy = (u > 0.005 ? (head.y - prev.y) : (nextPt.y - head.y));
+        ctx.translate(head.x, head.y);
+        if (primaryMode === 'plane' && Math.hypot(dx, dy) > 0.15) {
+          ctx.rotate(Math.atan2(dy, dx) + Math.PI / 4);
+        }
+        ctx.font = '32px "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(mInfo.icon, 0, 0);
+        ctx.restore();
+      }
     }
 
     const REGION_PALETTE_NIGHT = [
@@ -7814,37 +7824,55 @@
     });
     document.getElementById('btn-add-route-inline').addEventListener('click', () => {
       refreshTripSuggestions();
-      const form = document.getElementById('inline-route-form'), targetSel = document.getElementById('inline-route-target'), modeSel = document.getElementById('inline-route-mode');
-      targetSel.innerHTML = '';
-      const domesticCities = state.myCities.filter(x => x.realm === state.activeRealm && x.id !== state.selectedCityId);
-      const foreignCities = state.myCities.filter(x => x.realm !== state.activeRealm);
-      if (domesticCities.length) {
-        const grp = document.createElement('optgroup');
-        grp.label = `${getRealmFlag(state.activeRealm)} ${getRealmDisplayName(state.activeRealm)}`;
-        for (const c of domesticCities) {
-          const opt = document.createElement('option'); opt.value = c.id; opt.textContent = getCityName(c); grp.appendChild(opt);
-        }
-        targetSel.appendChild(grp);
-      }
-      if (foreignCities.length) {
-        const grp = document.createElement('optgroup');
-        grp.label = state.lang === 'zh' ? '🌍 跨国城市（显示在 3D 地球）' : (state.lang === 'de' ? '🌍 Ausland (auf 3D-Globus)' : '🌍 Cross-Country (3D Globe)');
-        for (const c of foreignCities) {
-          const opt = document.createElement('option');
-          opt.value = c.id;
-          opt.textContent = `${getRealmFlag(c.realm)} ${getCityName(c)} · ${getRealmDisplayName(c.realm)}`;
-          grp.appendChild(opt);
-        }
-        targetSel.appendChild(grp);
-      }
+      const form = document.getElementById('inline-route-form'), realmSel = document.getElementById('inline-route-realm'), targetSel = document.getElementById('inline-route-target'), modeSel = document.getElementById('inline-route-mode');
       modeSel.innerHTML = '';
       for (const m of TRANSPORT_MODES) { const opt = document.createElement('option'); opt.value = m.id; opt.textContent = `${m.icon} ${getModeLabel(m.id)}`; modeSel.appendChild(opt); }
-      const syncDefaultMode = () => {
-        const selCity = state.myCities.find(x => x.id === targetSel.value);
-        if (selCity && selCity.realm !== state.activeRealm) modeSel.value = 'plane';
+
+      const availRealms = [];
+      const seenR = new Set();
+      if (state.myCities.some(x => x.realm === state.activeRealm && x.id !== state.selectedCityId)) {
+        availRealms.push(state.activeRealm); seenR.add(state.activeRealm);
+      }
+      for (const c of state.myCities) {
+        if (c.id !== state.selectedCityId && !seenR.has(c.realm)) {
+          seenR.add(c.realm);
+          availRealms.push(c.realm);
+        }
+      }
+      const zh = state.lang === 'zh', de = state.lang === 'de';
+      if (realmSel) {
+        realmSel.innerHTML = '';
+        for (const rk of availRealms) {
+          const opt = document.createElement('option');
+          opt.value = rk;
+          const cnt = state.myCities.filter(x => x.realm === rk && x.id !== state.selectedCityId).length;
+          const suffix = rk === state.activeRealm
+            ? (zh ? `（本国 · ${cnt}城）` : (de ? ` (Inland · ${cnt})` : ` (Domestic · ${cnt})`))
+            : (zh ? `（🌍 3D 跨国 · ${cnt}城）` : (de ? ` (🌍 3D · ${cnt})` : ` (🌍 3D · ${cnt})`));
+          opt.textContent = `${getRealmFlag(rk)} ${getRealmDisplayName(rk)}${suffix}`;
+          realmSel.appendChild(opt);
+        }
+        realmSel.classList.toggle('hidden', availRealms.length <= 1);
+      }
+
+      const populateInlineCitiesForRealm = (rk) => {
+        targetSel.innerHTML = '';
+        const list = state.myCities.filter(x => x.realm === rk && x.id !== state.selectedCityId);
+        for (const c of list) {
+          const opt = document.createElement('option');
+          opt.value = c.id;
+          opt.textContent = getCityName(c);
+          targetSel.appendChild(opt);
+        }
+        if (rk && rk !== state.activeRealm) modeSel.value = 'plane';
       };
-      targetSel.onchange = syncDefaultMode;
-      syncDefaultMode();
+
+      const initRealm = availRealms[0] || state.activeRealm;
+      if (realmSel) {
+        realmSel.value = initRealm;
+        realmSel.onchange = () => populateInlineCitiesForRealm(realmSel.value);
+      }
+      populateInlineCitiesForRealm(initRealm);
       document.getElementById('inline-route-duration').value = '';
       const tripInp = document.getElementById('inline-route-trip');
       if (tripInp) {
@@ -7914,27 +7942,29 @@
       }
     }
 
-    function populateGlobalCitySelect(selectEl, preferredRealm = null) {
+    function populateGlobalRealmSelect(selectEl, realmsList, selectedRealm) {
+      if (!selectEl) return;
       selectEl.innerHTML = '';
-      const byRealm = new Map();
-      for (const c of state.myCities) {
-        if (!byRealm.has(c.realm)) byRealm.set(c.realm, []);
-        byRealm.get(c.realm).push(c);
+      for (const rKey of realmsList) {
+        const cnt = state.myCities.filter(c => c.realm === rKey).length;
+        const opt = document.createElement('option');
+        opt.value = rKey;
+        opt.textContent = `${getRealmFlag(rKey)} ${getRealmDisplayName(rKey)} (${cnt})`;
+        selectEl.appendChild(opt);
       }
-      let firstMatchId = null;
-      for (const [rKey, list] of byRealm.entries()) {
-        const grp = document.createElement('optgroup');
-        grp.label = `${getRealmFlag(rKey)} ${getRealmDisplayName(rKey)}`;
-        for (const c of list) {
-          const opt = document.createElement('option');
-          opt.value = c.id;
-          opt.textContent = `${getRealmFlag(rKey)} ${getCityName(c)}`;
-          grp.appendChild(opt);
-          if (preferredRealm && rKey === preferredRealm && !firstMatchId) firstMatchId = c.id;
-        }
-        selectEl.appendChild(grp);
+      if (selectedRealm && realmsList.includes(selectedRealm)) selectEl.value = selectedRealm;
+    }
+
+    function populateGlobalCitiesForRealm(citySelectEl, realmKey) {
+      if (!citySelectEl) return;
+      citySelectEl.innerHTML = '';
+      const list = state.myCities.filter(c => c.realm === realmKey);
+      for (const c of list) {
+        const opt = document.createElement('option');
+        opt.value = c.id;
+        opt.textContent = getCityName(c);
+        citySelectEl.appendChild(opt);
       }
-      if (firstMatchId) selectEl.value = firstMatchId;
     }
 
     function renderGlobalRouteModes() {
@@ -8320,8 +8350,8 @@
       refreshTripSuggestions(true);
       const zh = state.lang === 'zh', de = state.lang === 'de';
       document.getElementById('global-route-modal-title').textContent = zh ? '跨国航线（3D 地球）' : (de ? 'Weltrouten (3D-Globus)' : 'Cross-Country Routes (3D Globe)');
-      document.getElementById('global-route-from-lbl').textContent = zh ? '出发城市' : (de ? 'Startstadt' : 'From City');
-      document.getElementById('global-route-to-lbl').textContent = zh ? '到达城市' : (de ? 'Zielstadt' : 'To City');
+      document.getElementById('global-route-from-lbl').textContent = zh ? '出发（先选国家）' : (de ? 'Start (Land → Stadt)' : 'From (Country → City)');
+      document.getElementById('global-route-to-lbl').textContent = zh ? '到达（先选国家）' : (de ? 'Ziel (Land → Stadt)' : 'To (Country → City)');
       document.getElementById('global-route-duration').placeholder = zh ? '路程时间（选填，如 11小时）' : (de ? 'Reisezeit (optional, z. B. 11 Std.)' : 'Duration (optional, e.g. 11h)');
       const gTripEl = document.getElementById('global-route-trip');
       if (gTripEl) {
@@ -8349,10 +8379,36 @@
       } else {
         needEl.classList.add('hidden');
         formEl.classList.remove('hidden');
+        const fromRealmSel = document.getElementById('global-route-from-realm');
+        const toRealmSel = document.getElementById('global-route-to-realm');
         const fromSel = document.getElementById('global-route-from');
         const toSel = document.getElementById('global-route-to');
-        populateGlobalCitySelect(fromSel, realmsWithCities[0]);
-        populateGlobalCitySelect(toSel, realmsWithCities[1]);
+        populateGlobalRealmSelect(fromRealmSel, realmsWithCities, realmsWithCities[0]);
+        populateGlobalRealmSelect(toRealmSel, realmsWithCities, realmsWithCities[1]);
+        populateGlobalCitiesForRealm(fromSel, fromRealmSel.value);
+        populateGlobalCitiesForRealm(toSel, toRealmSel.value);
+
+        fromRealmSel.onchange = () => {
+          populateGlobalCitiesForRealm(fromSel, fromRealmSel.value);
+          if (toRealmSel.value === fromRealmSel.value) {
+            const alt = realmsWithCities.find(r => r !== fromRealmSel.value);
+            if (alt) {
+              toRealmSel.value = alt;
+              populateGlobalCitiesForRealm(toSel, alt);
+            }
+          }
+        };
+        toRealmSel.onchange = () => {
+          populateGlobalCitiesForRealm(toSel, toRealmSel.value);
+          if (fromRealmSel.value === toRealmSel.value) {
+            const alt = realmsWithCities.find(r => r !== toRealmSel.value);
+            if (alt) {
+              fromRealmSel.value = alt;
+              populateGlobalCitiesForRealm(fromSel, alt);
+            }
+          }
+        };
+
         globalRouteSelectedModes = ['plane'];
         renderGlobalRouteModes();
         renderGlobalTripQuickChips();
